@@ -1,0 +1,17 @@
+# .cursorrules
+
+PROJECT_CONTEXT:
+  - Framework: Flutter (Web Focus)
+  - Backend: Supabase
+  - State Management: Provider
+  - Style: Clean Architecture
+
+RULES:
+  - Always check 'api_constants.dart' for keys.
+  - When fixing UI for Web, ensure responsive layout.
+  - Do NOT use 'dart:io' for file picking; use 'file_picker' or 'universal_html' for Web compatibility.
+  - For Supabase queries, handle errors with try/catch and show user-friendly SnackBars.
+
+COMMANDS:
+  - Fix Scanner: Use HTML input element for web file picking.
+  - Fix Couple: Ensure familyId syncs before reloading.
