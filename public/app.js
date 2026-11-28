@@ -590,6 +590,7 @@ async function openThread(chatId, { push = true } = {}) {
   autoSize(); updateSendBtn();
   $('#threadView').classList.add('active');
   document.body.classList.add('in-thread');
+  autoSize();
   if (push && !wasOpen) pushLayer('thread');
   if (!S.msgs.has(chatId)) {
     $('#messagesStream').innerHTML = '<div class="system-pill">Carregando…</div>';
@@ -833,7 +834,7 @@ function onTyping({ chatId, userId, on, kind }) {
 function refreshTyping(chatId) { renderChatList(); if (S.current === chatId) renderThreadHead(); }
 
 // ================= barra de digitação =================
-function autoSize() { const t = $('#threadInput'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 132) + 'px'; }
+function autoSize() { const t = $('#threadInput'); t.style.height = 'auto'; if (!t.offsetParent) return; t.style.height = Math.min(Math.max(t.scrollHeight, 32), 132) + 'px'; }
 function updateSendBtn() {
   const has = !!$('#threadInput').value.trim();
   $('#sendBtn').classList.toggle('has-text', has);
@@ -1677,7 +1678,13 @@ async function boot() {
     try { const hits = await api('/users/search?q=' + encodeURIComponent(add)); const u = hits.find(h => h.username === add.toLowerCase()); if (u) startDM(u); } catch {}
   } else if (open && S.chats.has(open)) openThread(open);
 }
-function showAuth() { $('#appShell').hidden = true; $('#authView').hidden = false; refreshInstall(); }
+function showAuth() {
+  $('#appShell').hidden = true; $('#authView').hidden = false;
+  // sempre volta no modo "Entrar" e limpa o que era da conta anterior
+  $('.auth-seg [data-mode=login]').click();
+  $('#chatListContainer').innerHTML = ''; $('#messagesStream').innerHTML = ''; $('#radarNodesLayer').innerHTML = '';
+  refreshInstall();
+}
 async function logout(expired) {
   try {
     if (!expired) {
@@ -1824,7 +1831,7 @@ stream.addEventListener('dblclick', e => {
 });
 let lastTap = { id: null, t: 0 }, lpTimer, lpStart;
 stream.addEventListener('touchstart', e => {
-  const r = e.target.closest('.msg-bubble-row'); if (!r || e.target.closest('a,video,.voice-play,.voice-track')) return;
+  const r = e.target.closest('.msg-bubble-row'); if (!r || e.target.closest('.msg-text a,.voice-play,.voice-track')) return;
   const tt = e.touches[0]; lpStart = { x: tt.clientX, y: tt.clientY };
   lpTimer = setTimeout(() => { navigator.vibrate?.(15); lpStart = null; msgActions(r.dataset.id); }, 450);
 }, { passive: true });
@@ -1837,7 +1844,7 @@ stream.addEventListener('touchend', e => {
   else lastTap = { id: r.dataset.id, t: now };
 });
 stream.addEventListener('contextmenu', e => {
-  const r = e.target.closest('.msg-bubble-row'); if (!r || e.target.closest('a,video')) return;
+  const r = e.target.closest('.msg-bubble-row'); if (!r || e.target.closest('.msg-text a')) return;
   e.preventDefault(); msgActions(r.dataset.id);
 });
 $('#threadView').addEventListener('dragover', e => { if (S.current) e.preventDefault(); });
