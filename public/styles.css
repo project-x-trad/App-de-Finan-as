@@ -271,3 +271,4 @@ body.in-thread .floating-search-container { display: none; }
 }
 .composer-input-pill textarea { min-height: 32px; box-sizing: border-box; }
 .apple-toast { width: max-content; max-width: calc(100vw - 32px); text-align: center; }
+.profile-subpage > .thread-top-bar { position: sticky; top: 0; z-index: 5; }
