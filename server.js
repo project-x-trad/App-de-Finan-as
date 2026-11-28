@@ -535,16 +535,22 @@ api.post('/media', express.raw({ type: () => true, limit: MAX_MEDIA }), wrap(asy
 }));
 
 api.get('/calls', wrap(async (req, res) => {
+  const me = req.user.id;
   const rows = await db.all(
-    `SELECT * FROM calls WHERE caller_id = ? OR callee_id = ? ORDER BY started_at DESC LIMIT 100`, [req.user.id, req.user.id]);
+    `SELECT * FROM calls WHERE caller_id = ? OR callee_id = ? OR id IN (SELECT call_id FROM call_members WHERE user_id = ?)
+     ORDER BY started_at DESC LIMIT 100`, [me, me, me]);
   const out = [];
   for (const c of rows) {
-    const otherId = c.caller_id === req.user.id ? c.callee_id : c.caller_id;
-    out.push({
-      id: c.id, chatId: c.chat_id, kind: c.kind, status: c.status, outgoing: c.caller_id === req.user.id,
-      startedAt: c.started_at, answeredAt: c.answered_at, endedAt: c.ended_at,
-      other: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [otherId])),
-    });
+    const mems = await db.all('SELECT user_id, status FROM call_members WHERE call_id = ?', [c.id]);
+    const chat = await db.get('SELECT * FROM chats WHERE id = ?', [c.chat_id]);
+    const outgoing = c.caller_id === me;
+    const mine = mems.find(m => m.user_id === me);
+    const status = outgoing ? c.status : (mine?.status || c.status);
+    const group = mems.length > 1 || (chat && chat.type !== 'dm');
+    let other;
+    if (!group) other = publicUser(await db.get('SELECT * FROM users WHERE id = ?', [outgoing ? (mems[0]?.user_id || c.callee_id) : c.caller_id]));
+    else other = { id: c.chat_id, name: chat?.type !== 'dm' ? chat?.name : `Chamada em grupo (${mems.length + 1})`, avatar: chat?.type !== 'dm' ? chat?.avatar : null };
+    out.push({ id: c.id, chatId: c.chat_id, kind: c.kind, status, outgoing, group, startedAt: c.started_at, answeredAt: c.answered_at, endedAt: c.ended_at, other });
   }
   res.json(out);
 }));
@@ -605,7 +611,9 @@ app.use((err, req, res, next) => {
 
 // ---------- tempo real ----------
 const nudgeAt = new Map(); // usuário:conversa -> última vez que chamou atenção
-const calls = new Map(); // callId -> {id, chatId, caller, callee, kind, state, timer, startedAt, answeredAt}
+const MAX_CALL = 8; // pessoas por chamada (malha ponto a ponto)
+// call = { id, chatId, kind, caller, title, startedAt, answeredAt, done, members: Map(userId -> {state, socket, joinedAt, timer}) }
+const calls = new Map();
 const userCall = new Map(); // userId -> callId
 
 async function sendReceipt(chatId, userId, read, deliv) {
@@ -625,23 +633,80 @@ io.use(async (socket, next) => {
   } catch (e) { next(e); }
 });
 
-async function finishCall(call, status, byUserId) {
+const joinedOf = call => [...call.members].filter(([, m]) => m.state === 'joined');
+const ringingOf = call => [...call.members].filter(([, m]) => m.state === 'ringing');
+async function callSnapshot(call) {
+  const list = [];
+  for (const [uid, m] of call.members) {
+    if (!['joined', 'ringing'].includes(m.state)) continue;
+    list.push({ user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [uid])), state: m.state });
+  }
+  return list;
+}
+function toJoined(call, ev, data, exceptUid) {
+  for (const [uid, m] of joinedOf(call)) if (uid !== exceptUid && m.socket) io.to(m.socket).emit(ev, data);
+}
+async function peerUpdate(call, uid, state) {
+  const user = publicUser(await db.get('SELECT * FROM users WHERE id = ?', [uid]));
+  toJoined(call, 'call:peer-update', { callId: call.id, user, state });
+}
+async function ringUser(call, uid, inviter) {
+  const cur = call.members.get(uid);
+  if (cur && ['joined', 'ringing'].includes(cur.state)) return;
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [uid]);
+  if (!u) return;
+  await db.run(`INSERT INTO call_members (call_id, user_id, status) VALUES (?,?,?) ON CONFLICT (call_id, user_id) DO UPDATE SET status = excluded.status`, [call.id, uid, 'ringing']);
+  if (userCall.has(uid) && userCall.get(uid) !== call.id) {
+    call.members.set(uid, { state: 'busy' });
+    await db.run('UPDATE call_members SET status = ? WHERE call_id = ? AND user_id = ?', ['busy', call.id, uid]);
+    await peerUpdate(call, uid, 'busy');
+    return;
+  }
+  const m = { state: 'ringing' };
+  m.timer = setTimeout(async () => {
+    if (m.state !== 'ringing' || call.done) return;
+    m.state = 'missed';
+    if (userCall.get(uid) === call.id) userCall.delete(uid);
+    toUser(uid, 'call:ended', { callId: call.id, status: 'missed' });
+    await peerUpdate(call, uid, 'missed');
+    await checkEnd(call);
+  }, RING_TIMEOUT);
+  call.members.set(uid, m);
+  userCall.set(uid, call.id);
+  const members = await callSnapshot(call);
+  toUser(uid, 'call:incoming', { callId: call.id, chatId: call.chatId, kind: call.kind, from: publicUser(inviter), title: call.title, members });
+  pushTo(uid, { kind: 'call', chatId: call.chatId, callId: call.id, title: call.kind === 'video' ? 'Chamada de vídeo' : 'Chamada de voz', body: `${inviter.name} está te ligando${members.length > 2 ? ' (chamada em grupo)' : ''}…` }, { ttl: 45 }).catch(() => {});
+  await peerUpdate(call, uid, 'ringing');
+}
+async function checkEnd(call) {
+  if (call.done) return;
+  const joined = joinedOf(call).length, ringing = ringingOf(call).length;
+  if (joined === 0 || (joined === 1 && ringing === 0)) await finishCall(call);
+}
+async function finishCall(call) {
   if (!call || call.done) return;
   call.done = true;
-  clearTimeout(call.timer);
   calls.delete(call.id);
-  if (userCall.get(call.caller) === call.id) userCall.delete(call.caller);
-  if (userCall.get(call.callee) === call.id) userCall.delete(call.callee);
   const ended = now();
-  const finalStatus = call.answeredAt ? 'completed' : status;
-  await db.run('UPDATE calls SET status = ?, answered_at = ?, ended_at = ? WHERE id = ?', [finalStatus, call.answeredAt || null, ended, call.id]);
-  for (const u of [call.caller, call.callee]) toUser(u, 'call:ended', { callId: call.id, status: finalStatus, by: byUserId });
-  const duration = call.answeredAt ? Math.round((ended - call.answeredAt) / 1000) : 0;
-  await insertMessage({ chatId: call.chatId, senderId: call.caller, type: 'call', body: JSON.stringify({ kind: call.kind, status: finalStatus }), duration });
-  if (finalStatus === 'missed') {
-    const caller = await db.get('SELECT name FROM users WHERE id = ?', [call.caller]);
-    pushTo(call.callee, { kind: 'missed', chatId: call.chatId, title: 'Chamada perdida', body: `${caller.name} tentou te ligar` }).catch(() => {});
+  const states = [...call.members.entries()];
+  const anyDeclined = states.some(([, m]) => m.state === 'declined');
+  const callerLeftEarly = !call.answeredAt && call.members.get(call.caller)?.state === 'left';
+  const status = call.answeredAt ? 'completed' : anyDeclined && states.length === 2 ? 'declined' : callerLeftEarly ? 'cancelled' : states.some(([, m]) => m.state === 'busy') && states.length === 2 ? 'busy' : 'missed';
+  for (const [uid, m] of states) {
+    clearTimeout(m.timer);
+    if (userCall.get(uid) === call.id) userCall.delete(uid);
+    const final = m.joinedAt ? 'completed' : m.state === 'ringing' ? (callerLeftEarly ? 'cancelled' : 'missed') : m.state;
+    if (uid !== call.caller) await db.run('UPDATE call_members SET status = ?, joined_at = ? WHERE call_id = ? AND user_id = ?', [final, m.joinedAt || null, call.id, uid]);
+    if (m.state === 'joined' || m.state === 'ringing') toUser(uid, 'call:ended', { callId: call.id, status });
+    if (uid !== call.caller && !m.joinedAt && ['missed', 'cancelled'].includes(final)) {
+      const caller = await db.get('SELECT name FROM users WHERE id = ?', [call.caller]);
+      pushTo(uid, { kind: 'missed', chatId: call.chatId, title: 'Chamada perdida', body: `${caller.name} tentou te ligar` }).catch(() => {});
+    }
   }
+  await db.run('UPDATE calls SET status = ?, answered_at = ?, ended_at = ? WHERE id = ?', [status, call.answeredAt || null, ended, call.id]);
+  const duration = call.answeredAt ? Math.round((ended - call.answeredAt) / 1000) : 0;
+  const people = states.filter(([, m]) => m.joinedAt).length;
+  await insertMessage({ chatId: call.chatId, senderId: call.caller, type: 'call', body: JSON.stringify({ kind: call.kind, status, people }), duration });
 }
 
 io.on('connection', async socket => {
@@ -656,9 +721,9 @@ io.on('connection', async socket => {
   const pending = userCall.get(me.id);
   if (pending) {
     const call = calls.get(pending);
-    if (call && call.state === 'ringing' && call.callee === me.id) {
+    if (call && call.members.get(me.id)?.state === 'ringing') {
       const caller = await db.get('SELECT * FROM users WHERE id = ?', [call.caller]);
-      socket.emit('call:incoming', { callId: call.id, chatId: call.chatId, kind: call.kind, from: publicUser(caller) });
+      socket.emit('call:incoming', { callId: call.id, chatId: call.chatId, kind: call.kind, from: publicUser(caller), title: call.title, members: await callSnapshot(call) });
     }
   }
 
@@ -764,84 +829,112 @@ io.on('connection', async socket => {
     }
   });
 
-  // ----- chamadas -----
+  // ----- chamadas (1 a 1 ou em grupo, até 8 pessoas) -----
+  const getCall = d => calls.get(String(d.callId || ''));
   on('call:invite', async d => {
     const chatId = String(d.chatId || '');
     const chat = await db.get('SELECT * FROM chats WHERE id = ?', [chatId]);
-    if (!chat || chat.type !== 'dm' || !(await membership(chatId, me.id))) return { error: 'Chamadas estão disponíveis em conversas individuais.' };
-    const calleeId = (await activeMemberIds(chatId)).find(x => x !== me.id);
-    if (!calleeId) return { error: 'Contato indisponível.' };
+    if (!chat || !(await membership(chatId, me.id))) return { error: 'Conversa não encontrada.' };
     if (userCall.has(me.id)) return { error: 'Você já está em uma chamada.' };
+    const invitees = (await activeMemberIds(chatId)).filter(x => x !== me.id).slice(0, MAX_CALL - 1);
+    if (!invitees.length) return { error: 'Não há ninguém para chamar nesta conversa.' };
     const kind = d.kind === 'video' ? 'video' : 'audio';
     const id = uid(10);
-    await db.run('INSERT INTO calls (id, chat_id, caller_id, callee_id, kind, status, started_at) VALUES (?,?,?,?,?,?,?)',
-      [id, chatId, me.id, calleeId, kind, 'ringing', now()]);
-    const call = { id, chatId, caller: me.id, callee: calleeId, kind, state: 'ringing', callerSocket: socket.id };
+    const call = { id, chatId, kind, caller: me.id, title: chat.type === 'dm' ? null : chat.name, startedAt: now(), members: new Map() };
+    call.members.set(me.id, { state: 'joined', socket: socket.id, joinedAt: now() });
     calls.set(id, call);
     userCall.set(me.id, id);
-    if (userCall.has(calleeId)) {
-      setTimeout(() => finishCall(call, 'busy', calleeId), 1500);
-      return { callId: id, busy: true };
-    }
-    userCall.set(calleeId, id);
-    call.timer = setTimeout(() => finishCall(call, 'missed'), RING_TIMEOUT);
-    toUser(calleeId, 'call:incoming', { callId: id, chatId, kind, from: publicUser(me) });
-    pushTo(calleeId, { kind: 'call', chatId, callId: id, title: kind === 'video' ? 'Chamada de vídeo' : 'Chamada de voz', body: `${me.name} está te ligando…` }, { ttl: 45 }).catch(() => {});
-    return { callId: id, online: online.has(calleeId) };
+    await db.run('INSERT INTO calls (id, chat_id, caller_id, callee_id, kind, status, started_at) VALUES (?,?,?,?,?,?,?)', [id, chatId, me.id, invitees[0], kind, 'ringing', now()]);
+    for (const u of invitees) await ringUser(call, u, me);
+    const ringing = ringingOf(call).length;
+    if (!ringing) setTimeout(() => checkEnd(call), 1500);
+    return { callId: id, busy: !ringing, members: await callSnapshot(call), online: invitees.some(u => online.has(u)) };
   });
 
-  on('call:ringing', async d => {
-    const call = calls.get(String(d.callId || ''));
-    if (call && call.callee === me.id) toUser(call.caller, 'call:ringing', { callId: call.id });
-  });
-
-  on('call:accept', async d => {
-    const call = calls.get(String(d.callId || ''));
-    if (!call || call.callee !== me.id || call.state !== 'ringing') return { error: 'A chamada já terminou.' };
-    call.state = 'active'; call.answeredAt = now(); call.calleeSocket = socket.id;
-    clearTimeout(call.timer);
-    await db.run("UPDATE calls SET status = 'active', answered_at = ? WHERE id = ?", [call.answeredAt, call.id]);
-    toUser(call.caller, 'call:accepted', { callId: call.id });
-    // avisa os outros aparelhos do mesmo usuário para pararem de tocar
-    socket.to('u:' + me.id).emit('call:ended', { callId: call.id, status: 'answered_elsewhere' });
+  on('call:add', async d => {
+    const call = getCall(d);
+    if (!call || call.members.get(me.id)?.state !== 'joined') return { error: 'Você não está nesta chamada.' };
+    const ids = [...new Set((d.userIds || []).map(String))].filter(x => x !== me.id);
+    const active = [...call.members.values()].filter(m => ['joined', 'ringing'].includes(m.state)).length;
+    if (active + ids.length > MAX_CALL) return { error: `Uma chamada pode ter até ${MAX_CALL} pessoas.` };
+    for (const u of ids) await ringUser(call, u, me);
     return { ok: true };
   });
 
+  on('call:ringing', async d => {
+    const call = getCall(d);
+    if (call && call.members.get(me.id)?.state === 'ringing') toJoined(call, 'call:ringing', { callId: call.id, userId: me.id });
+  });
+
+  on('call:accept', async d => {
+    const call = getCall(d);
+    const m = call?.members.get(me.id);
+    if (!call || !m || m.state !== 'ringing') return { error: 'A chamada já terminou.' };
+    clearTimeout(m.timer);
+    m.state = 'joined'; m.socket = socket.id; m.joinedAt = now();
+    if (!call.answeredAt) { call.answeredAt = now(); await db.run("UPDATE calls SET status = 'active', answered_at = ? WHERE id = ?", [call.answeredAt, call.id]); }
+    socket.to('u:' + me.id).emit('call:ended', { callId: call.id, status: 'answered_elsewhere' });
+    toJoined(call, 'call:peer-joined', { callId: call.id, user: publicUser(me) }, me.id);
+    const peers = [];
+    for (const [uid] of joinedOf(call)) if (uid !== me.id) peers.push(publicUser(await db.get('SELECT * FROM users WHERE id = ?', [uid])));
+    return { ok: true, peers, members: await callSnapshot(call) };
+  });
+
   on('call:reject', async d => {
-    const call = calls.get(String(d.callId || ''));
-    if (call && call.callee === me.id) await finishCall(call, 'declined', me.id);
+    const call = getCall(d);
+    const m = call?.members.get(me.id);
+    if (!m || m.state !== 'ringing') return;
+    clearTimeout(m.timer); m.state = 'declined';
+    if (userCall.get(me.id) === call.id) userCall.delete(me.id);
+    socket.to('u:' + me.id).emit('call:ended', { callId: call.id, status: 'declined' });
+    await peerUpdate(call, me.id, 'declined');
+    await checkEnd(call);
   });
 
   on('call:end', async d => {
-    const call = calls.get(String(d.callId || ''));
-    if (call && (call.caller === me.id || call.callee === me.id)) await finishCall(call, call.caller === me.id && !call.answeredAt ? 'cancelled' : 'declined', me.id);
+    const call = getCall(d);
+    const m = call?.members.get(me.id);
+    if (!m || !['joined', 'ringing'].includes(m.state)) return;
+    clearTimeout(m.timer);
+    m.state = m.state === 'ringing' ? 'declined' : 'left';
+    if (userCall.get(me.id) === call.id) userCall.delete(me.id);
+    toJoined(call, 'call:peer-left', { callId: call.id, userId: me.id });
+    await checkEnd(call);
+  });
+
+  on('call:resume', async d => {
+    // o aparelho reconectou durante a chamada: atualiza o canal de sinalização
+    const call = getCall(d);
+    const m = call?.members.get(me.id);
+    if (m && m.state === 'joined') m.socket = socket.id;
+    return { ok: !!(m && m.state === 'joined') };
   });
 
   on('call:signal', async d => {
-    const call = calls.get(String(d.callId || ''));
-    if (!call || (call.caller !== me.id && call.callee !== me.id)) return;
-    const to = call.caller === me.id ? call.callee : call.caller;
-    const sock = to === call.callee ? call.calleeSocket : call.callerSocket;
-    if (sock) io.to(sock).emit('call:signal', { callId: call.id, data: d.data });
-    else toUser(to, 'call:signal', { callId: call.id, data: d.data });
+    const call = getCall(d);
+    if (!call || call.members.get(me.id)?.state !== 'joined') return;
+    const target = call.members.get(String(d.to || ''));
+    if (target?.state === 'joined' && target.socket) io.to(target.socket).emit('call:signal', { callId: call.id, from: me.id, data: d.data });
   });
 
   on('call:state', async d => {
-    // compartilha estado de microfone/câmera com o outro lado
-    const call = calls.get(String(d.callId || ''));
-    if (!call) return;
-    const to = call.caller === me.id ? call.callee : call.caller;
-    toUser(to, 'call:state', { callId: call.id, muted: !!d.muted, camera: !!d.camera });
+    const call = getCall(d);
+    if (!call || call.members.get(me.id)?.state !== 'joined') return;
+    toJoined(call, 'call:state', { callId: call.id, from: me.id, muted: !!d.muted, camera: !!d.camera }, me.id);
   });
 
   socket.on('disconnect', async () => {
     const set = online.get(me.id);
     if (set) { set.delete(socket.id); if (!set.size) online.delete(me.id); }
-    // se o aparelho que estava na chamada desconectou e não voltou em 15s, encerra a chamada
+    // se o aparelho que estava na chamada caiu e não voltou em 15 s, sai da chamada
     const cid = userCall.get(me.id);
     const call = cid && calls.get(cid);
-    if (call && (call.callerSocket === socket.id || call.calleeSocket === socket.id || (call.state === 'ringing' && !online.has(me.id)))) {
-      setTimeout(() => { if (!online.has(me.id)) finishCall(call, call.answeredAt ? 'completed' : 'missed', me.id); }, 15000);
+    const cm = call?.members.get(me.id);
+    if (cm && ((cm.state === 'joined' && cm.socket === socket.id) || (cm.state === 'ringing' && !online.has(me.id)))) {
+      setTimeout(async () => {
+        if (call.done) return;
+        if (cm.state === 'joined' && cm.socket === socket.id) { cm.state = 'left'; if (userCall.get(me.id) === call.id) userCall.delete(me.id); toJoined(call, 'call:peer-left', { callId: call.id, userId: me.id }); await checkEnd(call); }
+      }, 15000);
     }
     if (!online.has(me.id)) {
       const t = now();

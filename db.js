@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS calls_caller ON calls(caller_id);
 CREATE INDEX IF NOT EXISTS calls_callee ON calls(callee_id);
 CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NOT NULL, sub TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS call_members (call_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT, joined_at ${big}, PRIMARY KEY (call_id, user_id));
 CREATE TABLE IF NOT EXISTS user_stickers (user_id TEXT NOT NULL, media_id TEXT NOT NULL, created_at ${big} NOT NULL, PRIMARY KEY (user_id, media_id));
 `;
 

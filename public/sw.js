@@ -1,5 +1,5 @@
 // Service worker do Hello: instalação offline do app e notificações push
-const CACHE = 'hello-v6';
+const CACHE = 'hello-v7';
 const SHELL = ['/', '/index.html', '/orbita.css', '/emoji-font.css', '/emoji-pt.json', '/styles.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {

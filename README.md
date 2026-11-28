@@ -17,7 +17,7 @@ Mensageiro com chamadas de voz e de vídeo, no estilo do WhatsApp. Funciona no n
 | Emojis e figurinhas | Painel igual ao do WhatsApp dentro da conversa: 1.870 emojis com categorias, busca em português (até "joinha", "kkk", "amém"), recentes e tom de pele (segure o emoji); emojis do Google iguais em Android e PC (no iPhone ficam os da Apple). Figurinhas: 99 emojis animados grandes, "Criar figurinha com foto", salvar figurinha recebida e remover (segure) |
 | Chamar atenção | Como no antigo Messenger: 📳 faz a tela da outra pessoa tremer, vibrar e tocar um som (limite de 1 a cada 10 s) |
 | Grupos | Criar com foto e nome, adicionar/remover participantes, tornar admin, renomear, trocar foto, sair do grupo, mensagens de sistema ("Fulano adicionou…") |
-| Chamadas | **Voz e vídeo 1 a 1** (WebRTC, ponto a ponto), tela de chamada recebida com toque e vibração, aceitar/recusar, silenciar microfone, ligar/desligar câmera durante a chamada (inclusive transformar voz em vídeo), trocar câmera frontal/traseira, trocar saída de áudio, minimizar a chamada, cronômetro, reconexão automática, "ocupado", chamada perdida, histórico de chamadas com retorno, registro da chamada dentro da conversa |
+| Chamadas | **Voz e vídeo, a dois ou em grupo (até 8 pessoas)**: ligar de qualquer conversa ou grupo, botão "Adicionar" durante a ligação, grade com todos os participantes, foto grande da pessoa com fundo desfocado nas chamadas de voz, silenciar microfone e silenciar o áudio da chamada, ligar/desligar câmera (voz vira vídeo), trocar câmera, minimizar, reconexão automática, ocupado, chamada perdida, histórico |
 | Notificações | Push de mensagens, chamadas e chamadas perdidas mesmo com o app fechado (Web Push com chaves VAPID geradas sozinhas), contador no ícone do app, sons |
 | App | Instalável (manifesto + service worker), funciona offline para abrir, tema claro/escuro/automático, layout de 2 colunas no computador, botão "Instalar" com instruções para iPhone |
 
@@ -26,7 +26,7 @@ Mensageiro com chamadas de voz e de vídeo, no estilo do WhatsApp. Funciona no n
 Verifiquei item por item. Estas funções **não** estão nesta versão:
 
 1. **Criptografia de ponta a ponta nas mensagens.** As chamadas já são criptografadas (WebRTC/DTLS-SRTP), mas as mensagens ficam legíveis no servidor. Seria preciso implementar o protocolo Signal.
-2. **Chamadas em grupo.** Hoje as chamadas são só 1 a 1. Para grupo seria preciso uma malha de até 4 pessoas ou um servidor SFU (ex.: LiveKit, que tem plano gratuito).
+2. **Chamadas com mais de 8 pessoas.** Até 8 funciona ponto a ponto; para mais seria preciso um servidor de mídia (SFU, ex.: LiveKit).
 3. **Status/Stories** (fotos que somem em 24 h).
 4. **Cadastro por número de telefone com SMS e sincronização da agenda.** SMS custa dinheiro, por isso o cadastro usa nome de usuário.
 5. **Encaminhar mensagens, mensagens favoritas, enquetes, figurinhas, GIFs, localização e contatos.**
