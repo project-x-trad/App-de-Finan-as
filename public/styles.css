@@ -366,3 +366,8 @@ html.emoji-noto { --font-apple: -apple-system, BlinkMacSystemFont, "SF Pro Displ
 .call-screen.group .call-ring, .call-screen.group .call-photo-bg { display: none; }
 .call-screen.group .call-info strong { font-size: 20px; margin-top: 30px; }
 .call-screen.group #localVideo { top: auto; bottom: calc(110px + env(safe-area-inset-bottom)); width: 84px; height: 120px; }
+
+/* passo a passo de instalação */
+.install-steps { counter-reset: st; list-style: none; padding: 0; margin: 0 0 12px; }
+.install-steps li { counter-increment: st; position: relative; padding: 12px 14px 12px 52px; margin-bottom: 8px; border-radius: 16px; background: var(--glass-pill); border: 1px solid var(--glass-border); font-size: 14.5px; line-height: 1.4; }
+.install-steps li::before { content: counter(st); position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #FFF; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }

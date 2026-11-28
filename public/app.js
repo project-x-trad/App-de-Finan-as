@@ -325,7 +325,7 @@ function renderChatList() {
         ? `<div class="list-empty">Nenhum grupo ainda.<br>Arraste a foto de um contato sobre outro, ou crie um grupo novo.<br><button class="apple-primary-btn" data-action="new-group">Novo Grupo</button></div>`
         : `<div class="list-empty">Nenhuma conversa ainda.<br>Encontre amigos pelo nome de usuário ou envie seu link de convite.<br><button class="apple-primary-btn" data-action="new-chat">Iniciar conversa</button><button class="apple-secondary-btn" data-action="share-invite">Convidar amigos</button></div>`;
   }
-  if (!isStandalone() && (S.installEvt || isIOS()) && store.get('hello.installDismissed') !== '1' && S.filter === 'chats' && !q) {
+  if (!isStandalone() && store.get('hello.installDismissed') !== '1' && S.filter === 'chats' && !q) {
     html += `<div class="install-glass-card"><span>📲 Instale o Hello no seu aparelho</span><button class="save-group-pill" data-action="install">Instalar</button><button class="search-clear-btn" style="display:flex" data-action="dismiss-install">✕</button></div>`;
   }
   box.innerHTML = html;
@@ -1489,17 +1489,81 @@ async function enablePush(ask) {
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; refreshInstall(); });
+if (window.__installEvt) S.installEvt = window.__installEvt;
 window.addEventListener('appinstalled', () => { S.installEvt = null; refreshInstall(); showToast('Hello instalado 🎉'); });
 function refreshInstall() {
-  const can = !isStandalone() && (S.installEvt || isIOS());
+  const can = !isStandalone();
   $$('.install-btn').forEach(b => b.hidden = !can);
   renderChatList();
 }
+// detecta navegador para mostrar o passo a passo certo
+function browserInfo() {
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua), ios = isIOS();
+  const inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter|TikTok|Snapchat|Telegram|LinkedInApp|GSA\//i.test(ua) || (android && /; wv\)/.test(ua));
+  let name = 'other';
+  if (/SamsungBrowser/i.test(ua)) name = 'samsung';
+  else if (/EdgA|EdgiOS|Edg\//i.test(ua)) name = 'edge';
+  else if (/Firefox|FxiOS/i.test(ua)) name = 'firefox';
+  else if (/OPR|Opera/i.test(ua)) name = 'opera';
+  else if (/MiuiBrowser|XiaoMi/i.test(ua)) name = 'miui';
+  else if (/CriOS/i.test(ua)) name = 'chrome-ios';
+  else if (/Chrome/i.test(ua)) name = 'chrome';
+  else if (ios && /Safari/i.test(ua)) name = 'safari';
+  return { android, ios, inApp, name, desktop: !android && !ios };
+}
+const STEPS_LOCAL = {
+  chrome: ['Toque nos <b>3 pontinhos ⋮</b> no canto de cima, à direita.', 'Toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).', 'Confirme em <b>Instalar</b>. Em alguns segundos o ícone do Hello aparece na tela inicial.'],
+  samsung: ['Toque no menu <b>≡</b> embaixo, à direita.', 'Toque em <b>Adicionar página a</b> → <b>Tela inicial</b>.', 'Confirme em <b>Adicionar</b>.'],
+  edge: ['Toque no menu <b>…</b> embaixo.', 'Toque em <b>Adicionar ao telefone</b> (ou <b>Instalar app</b>).', 'Confirme em <b>Instalar</b>.'],
+  firefox: ['Toque nos <b>3 pontinhos ⋮</b>.', 'Toque em <b>Instalar</b> (ou <b>Adicionar à tela inicial</b>).', 'Confirme em <b>Adicionar</b>.'],
+  opera: ['Toque nos <b>3 pontinhos ⋮</b>.', 'Toque em <b>Tela inicial</b>.', 'Confirme em <b>Adicionar</b>.'],
+  miui: ['Toque no menu <b>≡</b>.', 'Toque em <b>Adicionar à tela inicial</b>.', 'Confirme em <b>Adicionar</b>.'],
+  safari: ['Toque no botão <b>Compartilhar</b> (quadrado com seta ↑) na barra de baixo.', 'Role e toque em <b>Adicionar à Tela de Início</b>.', 'Toque em <b>Adicionar</b>. Abra o Hello pelo ícone novo.'],
+  'chrome-ios': ['Toque no botão <b>Compartilhar</b> (quadrado com seta ↑) ao lado do endereço.', 'Toque em <b>Adicionar à Tela de Início</b>.', 'Toque em <b>Adicionar</b>.'],
+  desktop: ['No Chrome ou Edge, clique no ícone <b>⊕ Instalar</b> no fim da barra de endereço.', 'Ou abra o menu <b>⋮</b> → <b>Transmitir, salvar e compartilhar</b> → <b>Instalar página como app</b>.', 'Clique em <b>Instalar</b>. O Hello abre em janela própria e fica no menu Iniciar/Dock.'],
+};
 async function showInstall() {
-  if (S.installEvt) { S.installEvt.prompt(); const r = await S.installEvt.userChoice; if (r.outcome === 'accepted') S.installEvt = null; refreshInstall(); return; }
-  openSheet(`<div class="sheet-grabber"></div><h3 class="sheet-title" style="margin-bottom:12px">Instalar o Hello</h3>
-    ${isIOS() ? `<p style="font-size:14.5px;margin-bottom:6px"><b>iPhone / iPad</b>: abra este link no <b>Safari</b>.</p><ol class="steps"><li>Toque em <b>Compartilhar</b> (quadrado com seta ↑).</li><li>Escolha <b>Adicionar à Tela de Início</b>.</li><li>Toque em <b>Adicionar</b> e abra o Hello pelo ícone.</li></ol><p class="sheet-sub" style="text-align:left">Depois de instalado (iOS 16.4+), ative as notificações no seu Perfil.</p>`
-      : `<p style="font-size:14.5px;margin-bottom:8px"><b>Android</b> (Chrome): menu <b>⋮</b> → <b>Instalar app</b>.</p><p style="font-size:14.5px;margin-bottom:14px"><b>Computador</b> (Chrome/Edge): ícone de instalar ⊕ na barra de endereço.</p>`}
+  if (isStandalone()) return showToast('O Hello já está instalado neste aparelho ✓');
+  const bi = browserInfo();
+  // 1) o navegador liberou a instalação direta
+  if (S.installEvt && !bi.inApp) {
+    const ev = S.installEvt;
+    try {
+      ev.prompt();
+      const r = await ev.userChoice;
+      S.installEvt = null;
+      if (r.outcome === 'accepted') {
+        openSheet(`<div class="sheet-grabber"></div><h3 class="sheet-title">Instalando o Hello… 🎉</h3>
+          <p class="sheet-sub" style="margin:8px 0 16px">Em alguns segundos o ícone do <b>Hello</b> aparece na tela inicial e na lista de apps do celular. Abra por ele para usar como app, com notificações.</p>
+          <button class="apple-primary-btn" id="instOk">Entendi</button>`, sh => sh.querySelector('#instOk').onclick = closeSheet);
+      } else showToast('Instalação cancelada. Toque em Instalar quando quiser.');
+      refreshInstall(); return;
+    } catch { S.installEvt = null; }
+  }
+  // 2) aberto dentro de outro app (WhatsApp, Instagram...): precisa abrir no navegador
+  const url = location.origin + '/';
+  if (bi.inApp) {
+    const chromeIntent = `intent://${location.host}/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+    openSheet(`<div class="sheet-grabber"></div><h3 class="sheet-title">Abra no navegador para instalar</h3>
+      <p class="sheet-sub" style="margin:8px 0 14px">Você abriu o Hello dentro de outro app (como WhatsApp ou Instagram), e ele não permite instalar. Abra no ${bi.ios ? 'Safari' : 'Chrome'} e toque em Instalar de novo.</p>
+      ${bi.android ? `<a class="apple-primary-btn" style="display:block;text-align:center;text-decoration:none" href="${esc(chromeIntent)}">Abrir no Chrome</a>` : ''}
+      <button class="apple-secondary-btn" id="instCopy">Copiar o link</button>
+      <p class="sheet-sub" style="margin-top:12px">Ou toque nos <b>3 pontinhos</b> do app e escolha <b>Abrir no navegador</b>.</p>`, sh => {
+      sh.querySelector('#instCopy').onclick = () => navigator.clipboard?.writeText(url).then(() => showToast('Link copiado. Cole no navegador.'), () => prompt('Copie o link:', url));
+    });
+    return;
+  }
+  // 3) passo a passo do navegador em uso
+  const key = bi.desktop ? 'desktop' : bi.ios && !['safari', 'chrome-ios'].includes(bi.name) ? 'safari' : (STEPS_LOCAL[bi.name] ? bi.name : 'chrome');
+  const steps = STEPS_LOCAL[key];
+  const who = { chrome: 'Chrome', samsung: 'Samsung Internet', edge: 'Edge', firefox: 'Firefox', opera: 'Opera', miui: 'navegador Mi', safari: 'Safari', 'chrome-ios': 'Chrome do iPhone', desktop: 'computador' }[key];
+  const iosOther = bi.ios && !['safari', 'chrome-ios'].includes(bi.name);
+  openSheet(`<div class="sheet-grabber"></div><h3 class="sheet-title">Instalar o Hello</h3>
+    <p class="sheet-sub" style="margin:4px 0 12px">${iosOther ? 'No iPhone, abra este link no <b>Safari</b> e siga:' : `É rápido, no ${who}:`}</p>
+    <ol class="install-steps">${steps.map(t => `<li>${t}</li>`).join('')}</ol>
+    ${bi.android && key === 'chrome' ? '<p class="sheet-sub" style="text-align:left;margin:4px 0 12px">Se a opção não aparecer no menu, recarregue a página, use o app por alguns segundos e tente de novo.</p>' : ''}
+    ${bi.ios ? '<p class="sheet-sub" style="text-align:left;margin:4px 0 12px">Depois de instalado (iOS 16.4 ou mais novo), ative as notificações em Perfil → Notificações.</p>' : ''}
     <button class="apple-primary-btn" id="instOk">Entendi</button>`, sh => sh.querySelector('#instOk').onclick = closeSheet);
 }
 function shareInvite() {

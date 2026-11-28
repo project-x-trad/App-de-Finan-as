@@ -21,6 +21,8 @@
       if (dark) document.documentElement.classList.add('pre-dark');
       // emojis do Google (iguais aos do Android) em todo aparelho que não é da Apple
       if (!/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('emoji-noto');
+      // guarda o convite de instalação do Chrome mesmo se chegar antes do app carregar
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__installEvt = e; });
     })();
   </script>
   <link rel="stylesheet" href="/emoji-font.css" />
