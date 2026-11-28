@@ -1680,8 +1680,10 @@ let callTimer;
 function startCallTimer() { clearInterval(callTimer); callTimer = setInterval(renderCall, 1000); }
 async function wakeLock(on) { try { if (on) C.lock = await navigator.wakeLock?.request('screen'); else { await C.lock?.release(); C.lock = null; } } catch {} }
 function newCall(o) { return { members: new Map(), facing: 'user', audioMuted: false, ...o }; }
-function applySnapshot(list) {
+function applySnapshot(list, prune) {
   for (const it of list || []) { if (it.user.id === S.me.id) continue; const m = memberOf(it.user.id, it.user); if (!m.pc) m.state = it.state; }
+  // remove quem já recusou/saiu enquanto este aparelho ainda estava só tocando
+  if (prune) { const ids = new Set((list || []).map(it => it.user.id)); for (const uid of [...C.call.members.keys()]) if (!ids.has(uid)) removeMember(uid); }
 }
 async function startCall(kind) {
   const chat = S.chats.get(S.current);
@@ -1734,7 +1736,7 @@ async function acceptCall() {
   let res;
   try { res = await emit('call:accept', { callId: call.id }); } catch (e) { showToast(e.message); endCallUI(); return; }
   call.ringingIn = false;
-  applySnapshot(res.members);
+  applySnapshot(res.members, true);
   showCallScreen(); wakeLock(true);
   // quem entra liga para cada pessoa que já está na chamada
   for (const p of res.peers) { const m = memberOf(p.id, p); m.state = 'joined'; createPeer(p.id, true); }
