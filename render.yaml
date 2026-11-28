@@ -1,0 +1,20 @@
+# Publicação gratuita no Render (render.com) — "New > Blueprint" e escolha este repositório.
+services:
+  - type: web
+    name: hello
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false   # cole aqui a URL do banco gratuito do Neon (neon.tech)
+      - key: TURN_URLS
+        sync: false   # opcional: servidor TURN para chamadas em redes difíceis
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false

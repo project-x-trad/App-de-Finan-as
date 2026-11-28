@@ -1,0 +1,707 @@
+// Servidor do Hello: API REST + Socket.IO (mensagens em tempo real e sinalização de chamadas WebRTC)
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+const webpush = require('web-push');
+const { open } = require('./db');
+
+const PORT = process.env.PORT || 3000;
+const MAX_MEDIA = 16 * 1024 * 1024;
+const RING_TIMEOUT = 45000;
+const now = () => Date.now();
+const uid = (n = 12) => crypto.randomBytes(n).toString('base64url');
+
+let db;
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { maxHttpBufferSize: 1e6, cors: { origin: false } });
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self)');
+  next();
+});
+
+// ---------- utilidades ----------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(pw, salt, 64);
+  return salt.toString('hex') + ':' + h.toString('hex');
+}
+function checkPassword(pw, stored) {
+  const [s, h] = String(stored).split(':');
+  if (!s || !h) return false;
+  const calc = crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64);
+  return crypto.timingSafeEqual(calc, Buffer.from(h, 'hex'));
+}
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max);
+const publicUser = u => u && ({
+  id: u.id, username: u.username, name: u.name, about: u.about, avatar: u.avatar,
+  lastSeen: u.last_seen || 0, online: online.has(u.id),
+});
+
+// presença: userId -> Set(socketId)
+const online = new Map();
+const toUser = (userId, ev, data) => io.to('u:' + userId).emit(ev, data);
+
+async function userFromToken(token) {
+  if (!token) return null;
+  const s = await db.get('SELECT user_id FROM sessions WHERE token = ?', [token]);
+  if (!s) return null;
+  return db.get('SELECT * FROM users WHERE id = ?', [s.user_id]);
+}
+const auth = async (req, res, next) => {
+  try {
+    const t = (req.headers.authorization || '').replace(/^Bearer /, '');
+    const u = await userFromToken(t);
+    if (!u) return res.status(401).json({ error: 'Sessão expirada. Entre novamente.' });
+    req.user = u; req.token = t; next();
+  } catch (e) { next(e); }
+};
+const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+async function membership(chatId, userId) {
+  return db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ? AND left_at = 0', [chatId, userId]);
+}
+async function activeMemberIds(chatId) {
+  return (await db.all('SELECT user_id FROM members WHERE chat_id = ? AND left_at = 0', [chatId])).map(r => r.user_id);
+}
+async function contactIds(userId) {
+  const rows = await db.all(
+    `SELECT DISTINCT m2.user_id FROM members m1 JOIN members m2 ON m1.chat_id = m2.chat_id
+     WHERE m1.user_id = ? AND m2.user_id <> ?`, [userId, userId]);
+  return rows.map(r => r.user_id);
+}
+
+async function messageOut(m) {
+  if (!m) return null;
+  const reactions = await db.all('SELECT user_id, emoji FROM reactions WHERE message_id = ?', [m.id]);
+  let reply = null;
+  if (m.reply_to) {
+    const r = await db.get('SELECT id, sender_id, type, body, deleted FROM messages WHERE id = ?', [m.reply_to]);
+    if (r) reply = { id: r.id, senderId: r.sender_id, type: r.type, body: r.deleted ? '' : r.body, deleted: !!r.deleted };
+  }
+  return {
+    id: m.id, chatId: m.chat_id, senderId: m.sender_id, type: m.type,
+    body: m.deleted ? '' : m.body, mediaId: m.deleted ? null : m.media_id,
+    mediaName: m.deleted ? null : m.media_name, mediaSize: m.media_size, mediaMime: m.media_mime,
+    duration: m.duration, replyTo: reply, createdAt: m.created_at, editedAt: m.edited_at,
+    deleted: !!m.deleted, reactions,
+  };
+}
+
+async function chatOut(chat, me) {
+  const mem = await db.all(
+    `SELECT m.user_id, m.role, m.last_read, m.last_delivered, m.left_at, u.username, u.name, u.about, u.avatar, u.last_seen
+     FROM members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?`, [chat.id]);
+  const mine = mem.find(x => x.user_id === me.id);
+  const myRow = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [chat.id, me.id]);
+  const last = await db.get(
+    `SELECT * FROM messages WHERE chat_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1`,
+    [chat.id, myRow.cleared_at]);
+  const unread = await db.get(
+    `SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND created_at > ? AND created_at > ?
+     AND (sender_id IS NULL OR sender_id <> ?) AND deleted = 0 AND type <> 'system'`,
+    [chat.id, myRow.last_read, myRow.cleared_at, me.id]);
+  return {
+    id: chat.id, type: chat.type, name: chat.name, avatar: chat.avatar, createdAt: chat.created_at,
+    createdBy: chat.created_by,
+    members: mem.map(x => ({
+      id: x.user_id, role: x.role, lastRead: x.last_read, lastDelivered: x.last_delivered, left: !!x.left_at,
+      username: x.username, name: x.name, about: x.about, avatar: x.avatar, lastSeen: x.last_seen, online: online.has(x.user_id),
+    })),
+    me: { role: mine?.role, pinned: !!myRow.pinned, muted: !!myRow.muted, left: !!myRow.left_at, clearedAt: myRow.cleared_at },
+    lastMessage: await messageOut(last),
+    unread: Number(unread?.n || 0),
+  };
+}
+
+async function broadcastChat(chatId, extraUserIds = []) {
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [chatId]);
+  const ids = new Set([...(await db.all('SELECT user_id FROM members WHERE chat_id = ?', [chatId])).map(r => r.user_id), ...extraUserIds]);
+  for (const id of ids) {
+    const u = await db.get('SELECT * FROM users WHERE id = ?', [id]);
+    const m = await db.get('SELECT 1 AS x FROM members WHERE chat_id = ? AND user_id = ?', [chatId, id]);
+    if (u && m) toUser(id, 'chat:update', await chatOut(chat, u));
+  }
+}
+
+async function insertMessage({ chatId, senderId, type, body = null, mediaId = null, mediaName = null, mediaSize = null, mediaMime = null, duration = null, replyTo = null }) {
+  const id = uid();
+  const t = now();
+  await db.run(
+    `INSERT INTO messages (id, chat_id, sender_id, type, body, media_id, media_name, media_size, media_mime, duration, reply_to, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, chatId, senderId, type, body, mediaId, mediaName, mediaSize, mediaMime, duration, replyTo, t]);
+  if (senderId) await db.run('UPDATE members SET last_read = ?, last_delivered = ? WHERE chat_id = ? AND user_id = ?', [t, t, chatId, senderId]);
+  const msg = await messageOut(await db.get('SELECT * FROM messages WHERE id = ?', [id]));
+  for (const m of await activeMemberIds(chatId)) toUser(m, 'msg:new', msg);
+  notifyMessage(msg).catch(() => {});
+  return msg;
+}
+
+// ---------- notificações push (Web Push, gratuito, chaves VAPID geradas automaticamente) ----------
+let vapidPublic = null;
+async function setupPush() {
+  let pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY;
+  if (!pub || !priv) {
+    const row = await db.get("SELECT v FROM kv WHERE k = 'vapid'");
+    if (row) ({ pub, priv } = JSON.parse(row.v));
+    else {
+      const k = webpush.generateVAPIDKeys();
+      pub = k.publicKey; priv = k.privateKey;
+      await db.run("INSERT INTO kv (k, v) VALUES ('vapid', ?)", [JSON.stringify({ pub, priv })]);
+    }
+  }
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@hello.app', pub, priv);
+  vapidPublic = pub;
+}
+async function pushTo(userId, payload, opts = {}) {
+  const subs = await db.all('SELECT * FROM push_subs WHERE user_id = ?', [userId]);
+  await Promise.all(subs.map(async s => {
+    try { await webpush.sendNotification(JSON.parse(s.sub), JSON.stringify(payload), { TTL: opts.ttl ?? 3600, urgency: opts.urgency || 'high' }); }
+    catch (e) { if (e.statusCode === 404 || e.statusCode === 410) await db.run('DELETE FROM push_subs WHERE endpoint = ?', [s.endpoint]); }
+  }));
+}
+const PREVIEW = { image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Mensagem de voz', file: '📄 Documento' };
+async function notifyMessage(msg) {
+  if (msg.type === 'system' || msg.type === 'call' || !msg.senderId) return;
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [msg.chatId]);
+  const sender = await db.get('SELECT name FROM users WHERE id = ?', [msg.senderId]);
+  const rows = await db.all('SELECT user_id, muted FROM members WHERE chat_id = ? AND left_at = 0 AND user_id <> ?', [msg.chatId, msg.senderId]);
+  const text = msg.type === 'text' ? msg.body : (PREVIEW[msg.type] || 'Nova mensagem');
+  for (const r of rows) {
+    if (r.muted || online.has(r.user_id)) continue;
+    await pushTo(r.user_id, {
+      kind: 'message', chatId: msg.chatId,
+      title: chat.type === 'group' ? chat.name : sender.name,
+      body: chat.type === 'group' ? `${sender.name}: ${text}` : text,
+    });
+  }
+}
+
+// ---------- API ----------
+const api = express.Router();
+api.use(express.json({ limit: '200kb' }));
+
+const loginHits = new Map();
+function rateLimit(key, max = 20, windowMs = 10 * 60 * 1000) {
+  const t = now();
+  const arr = (loginHits.get(key) || []).filter(x => t - x < windowMs);
+  arr.push(t); loginHits.set(key, arr);
+  return arr.length > max;
+}
+
+api.post('/register', wrap(async (req, res) => {
+  if (rateLimit('r:' + req.ip)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' });
+  const username = clean(req.body.username, 24).toLowerCase().replace(/^@/, '');
+  const name = clean(req.body.name, 40);
+  const password = String(req.body.password || '');
+  if (!/^[a-z0-9._]{3,24}$/.test(username)) return res.status(400).json({ error: 'Usuário deve ter 3 a 24 caracteres: letras, números, ponto ou _.' });
+  if (!name) return res.status(400).json({ error: 'Informe seu nome.' });
+  if (password.length < 6) return res.status(400).json({ error: 'A senha precisa ter pelo menos 6 caracteres.' });
+  if (await db.get('SELECT 1 AS x FROM users WHERE username = ?', [username])) return res.status(409).json({ error: 'Esse usuário já existe. Escolha outro.' });
+  const id = uid(9);
+  await db.run('INSERT INTO users (id, username, name, pass_hash, created_at, last_seen) VALUES (?,?,?,?,?,?)',
+    [id, username, name, hashPassword(password), now(), now()]);
+  const token = uid(32);
+  await db.run('INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)', [token, id, now()]);
+  res.json({ token, user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [id])) });
+}));
+
+api.post('/login', wrap(async (req, res) => {
+  if (rateLimit('l:' + req.ip, 30)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' });
+  const username = clean(req.body.username, 24).toLowerCase().replace(/^@/, '');
+  const u = await db.get('SELECT * FROM users WHERE username = ?', [username]);
+  if (!u || !checkPassword(String(req.body.password || ''), u.pass_hash)) return res.status(401).json({ error: 'Usuário ou senha incorretos.' });
+  const token = uid(32);
+  await db.run('INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)', [token, u.id, now()]);
+  res.json({ token, user: publicUser(u) });
+}));
+
+api.use(auth);
+
+api.post('/logout', wrap(async (req, res) => {
+  await db.run('DELETE FROM sessions WHERE token = ?', [req.token]);
+  if (req.body.endpoint) await db.run('DELETE FROM push_subs WHERE endpoint = ?', [req.body.endpoint]);
+  res.json({ ok: true });
+}));
+
+api.get('/me', (req, res) => res.json(publicUser(req.user)));
+
+api.patch('/me', wrap(async (req, res) => {
+  const u = req.user;
+  const name = req.body.name !== undefined ? clean(req.body.name, 40) || u.name : u.name;
+  const about = req.body.about !== undefined ? clean(req.body.about, 140) : u.about;
+  const avatar = req.body.avatar !== undefined ? (req.body.avatar ? clean(req.body.avatar, 40) : null) : u.avatar;
+  await db.run('UPDATE users SET name = ?, about = ?, avatar = ? WHERE id = ?', [name, about, avatar, u.id]);
+  if (req.body.password) {
+    if (String(req.body.password).length < 6) return res.status(400).json({ error: 'A senha precisa ter pelo menos 6 caracteres.' });
+    await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(String(req.body.password)), u.id]);
+  }
+  const out = publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id]));
+  for (const c of [u.id, ...(await contactIds(u.id))]) toUser(c, 'user:update', out);
+  res.json(out);
+}));
+
+api.get('/users/search', wrap(async (req, res) => {
+  const q = clean(req.query.q, 30).toLowerCase().replace(/^@/, '');
+  if (!q) return res.json([]);
+  const like = '%' + q.replace(/[%_]/g, '') + '%';
+  const rows = await db.all(
+    'SELECT * FROM users WHERE id <> ? AND (LOWER(username) LIKE ? OR LOWER(name) LIKE ?) ORDER BY username LIMIT 25',
+    [req.user.id, like, like]);
+  res.json(rows.map(publicUser));
+}));
+
+api.get('/users/:id', wrap(async (req, res) => {
+  const u = await db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado.' });
+  res.json(publicUser(u));
+}));
+
+api.get('/chats', wrap(async (req, res) => {
+  const chats = await db.all('SELECT c.* FROM chats c JOIN members m ON m.chat_id = c.id WHERE m.user_id = ?', [req.user.id]);
+  const out = [];
+  for (const c of chats) out.push(await chatOut(c, req.user));
+  res.json(out);
+}));
+
+api.post('/chats/dm', wrap(async (req, res) => {
+  const other = await db.get('SELECT * FROM users WHERE id = ?', [String(req.body.userId || '')]);
+  if (!other || other.id === req.user.id) return res.status(400).json({ error: 'Contato inválido.' });
+  const key = [req.user.id, other.id].sort().join(':');
+  let chat = await db.get('SELECT * FROM chats WHERE dm_key = ?', [key]);
+  if (!chat) {
+    const id = uid(9);
+    await db.run('INSERT INTO chats (id, type, dm_key, created_by, created_at) VALUES (?,?,?,?,?)', [id, 'dm', key, req.user.id, now()]);
+    for (const u of [req.user.id, other.id]) await db.run('INSERT INTO members (chat_id, user_id, joined_at) VALUES (?,?,?)', [id, u, now()]);
+    chat = await db.get('SELECT * FROM chats WHERE id = ?', [id]);
+  }
+  res.json(await chatOut(chat, req.user));
+}));
+
+api.post('/chats/group', wrap(async (req, res) => {
+  const name = clean(req.body.name, 50);
+  if (!name) return res.status(400).json({ error: 'Dê um nome ao grupo.' });
+  const ids = [...new Set((req.body.memberIds || []).map(String))].filter(x => x !== req.user.id).slice(0, 255);
+  const id = uid(9);
+  await db.run('INSERT INTO chats (id, type, name, avatar, created_by, created_at) VALUES (?,?,?,?,?,?)',
+    [id, 'group', name, req.body.avatar ? clean(req.body.avatar, 40) : null, req.user.id, now()]);
+  await db.run('INSERT INTO members (chat_id, user_id, role, joined_at) VALUES (?,?,?,?)', [id, req.user.id, 'admin', now()]);
+  for (const u of ids) if (await db.get('SELECT 1 AS x FROM users WHERE id = ?', [u]))
+    await db.run('INSERT INTO members (chat_id, user_id, joined_at) VALUES (?,?,?)', [id, u, now()]);
+  await insertMessage({ chatId: id, senderId: null, type: 'system', body: `${req.user.name} criou o grupo "${name}"` });
+  await broadcastChat(id);
+  res.json(await chatOut(await db.get('SELECT * FROM chats WHERE id = ?', [id]), req.user));
+}));
+
+api.patch('/chats/:id', wrap(async (req, res) => {
+  const m = await membership(req.params.id, req.user.id);
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [req.params.id]);
+  if (!m || !chat || chat.type !== 'group') return res.status(403).json({ error: 'Sem permissão.' });
+  const name = req.body.name !== undefined ? clean(req.body.name, 50) || chat.name : chat.name;
+  const avatar = req.body.avatar !== undefined ? (req.body.avatar ? clean(req.body.avatar, 40) : null) : chat.avatar;
+  await db.run('UPDATE chats SET name = ?, avatar = ? WHERE id = ?', [name, avatar, chat.id]);
+  if (name !== chat.name) await insertMessage({ chatId: chat.id, senderId: null, type: 'system', body: `${req.user.name} mudou o nome do grupo para "${name}"` });
+  await broadcastChat(chat.id);
+  res.json({ ok: true });
+}));
+
+api.post('/chats/:id/members', wrap(async (req, res) => {
+  const m = await membership(req.params.id, req.user.id);
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [req.params.id]);
+  if (!m || m.role !== 'admin' || chat.type !== 'group') return res.status(403).json({ error: 'Apenas administradores podem adicionar.' });
+  const names = [];
+  for (const u of (req.body.userIds || []).map(String)) {
+    const usr = await db.get('SELECT * FROM users WHERE id = ?', [u]);
+    if (!usr) continue;
+    await db.run(`INSERT INTO members (chat_id, user_id, joined_at) VALUES (?,?,?)
+      ON CONFLICT (chat_id, user_id) DO UPDATE SET left_at = 0, joined_at = excluded.joined_at`, [chat.id, u, now()]);
+    names.push(usr.name);
+  }
+  if (names.length) await insertMessage({ chatId: chat.id, senderId: null, type: 'system', body: `${req.user.name} adicionou ${names.join(', ')}` });
+  await broadcastChat(chat.id);
+  res.json({ ok: true });
+}));
+
+api.delete('/chats/:id/members/:uid', wrap(async (req, res) => {
+  const chatId = req.params.id, target = req.params.uid;
+  const m = await membership(chatId, req.user.id);
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [chatId]);
+  if (!m || chat.type !== 'group' || (target !== req.user.id && m.role !== 'admin')) return res.status(403).json({ error: 'Sem permissão.' });
+  const tu = await db.get('SELECT name FROM users WHERE id = ?', [target]);
+  await db.run('UPDATE members SET left_at = ?, role = ? WHERE chat_id = ? AND user_id = ?', [now(), 'member', chatId, target]);
+  // Se o último admin sair, promove o membro mais antigo
+  const admins = await db.get("SELECT COUNT(*) AS n FROM members WHERE chat_id = ? AND left_at = 0 AND role = 'admin'", [chatId]);
+  if (!Number(admins.n)) {
+    const next = await db.get('SELECT user_id FROM members WHERE chat_id = ? AND left_at = 0 ORDER BY joined_at LIMIT 1', [chatId]);
+    if (next) await db.run("UPDATE members SET role = 'admin' WHERE chat_id = ? AND user_id = ?", [chatId, next.user_id]);
+  }
+  await insertMessage({ chatId, senderId: null, type: 'system', body: target === req.user.id ? `${tu?.name} saiu` : `${req.user.name} removeu ${tu?.name}` });
+  await broadcastChat(chatId, [target]);
+  res.json({ ok: true });
+}));
+
+api.post('/chats/:id/admins/:uid', wrap(async (req, res) => {
+  const m = await membership(req.params.id, req.user.id);
+  if (!m || m.role !== 'admin') return res.status(403).json({ error: 'Sem permissão.' });
+  await db.run("UPDATE members SET role = ? WHERE chat_id = ? AND user_id = ? AND left_at = 0",
+    [req.body.admin ? 'admin' : 'member', req.params.id, req.params.uid]);
+  await broadcastChat(req.params.id);
+  res.json({ ok: true });
+}));
+
+api.patch('/chats/:id/me', wrap(async (req, res) => {
+  const row = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [req.params.id, req.user.id]);
+  if (!row) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const pinned = req.body.pinned !== undefined ? (req.body.pinned ? 1 : 0) : row.pinned;
+  const muted = req.body.muted !== undefined ? (req.body.muted ? 1 : 0) : row.muted;
+  const cleared = req.body.clear ? now() : row.cleared_at;
+  await db.run('UPDATE members SET pinned = ?, muted = ?, cleared_at = ? WHERE chat_id = ? AND user_id = ?', [pinned, muted, cleared, req.params.id, req.user.id]);
+  const chat = await db.get('SELECT * FROM chats WHERE id = ?', [req.params.id]);
+  const out = await chatOut(chat, req.user);
+  toUser(req.user.id, 'chat:update', out);
+  res.json(out);
+}));
+
+api.get('/chats/:id/messages', wrap(async (req, res) => {
+  const row = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [req.params.id, req.user.id]);
+  if (!row) return res.status(403).json({ error: 'Sem acesso.' });
+  const before = Number(req.query.before) || 9e15;
+  const until = row.left_at || 9e15;
+  const limit = Math.min(Number(req.query.limit) || 60, 200);
+  const rows = await db.all(
+    `SELECT * FROM messages WHERE chat_id = ? AND created_at < ? AND created_at <= ? AND created_at > ?
+     ORDER BY created_at DESC LIMIT ?`, [req.params.id, before, until, row.cleared_at, limit]);
+  const out = [];
+  for (const r of rows.reverse()) out.push(await messageOut(r));
+  res.json(out);
+}));
+
+api.get('/chats/:id/media', wrap(async (req, res) => {
+  const row = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [req.params.id, req.user.id]);
+  if (!row) return res.status(403).json({ error: 'Sem acesso.' });
+  const rows = await db.all(`SELECT * FROM messages WHERE chat_id = ? AND deleted = 0 AND type IN ('image','video','file','audio')
+    AND created_at > ? ORDER BY created_at DESC LIMIT 100`, [req.params.id, row.cleared_at]);
+  const out = [];
+  for (const r of rows) out.push(await messageOut(r));
+  res.json(out);
+}));
+
+api.post('/media', express.raw({ type: () => true, limit: MAX_MEDIA }), wrap(async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Arquivo vazio.' });
+  const id = uid(18);
+  const mime = clean(req.headers['content-type'] || 'application/octet-stream', 100);
+  const name = clean(decodeURIComponent(req.headers['x-filename'] || 'arquivo'), 120);
+  await db.run('INSERT INTO media (id, owner_id, mime, name, size, data, created_at) VALUES (?,?,?,?,?,?,?)',
+    [id, req.user.id, mime, name, req.body.length, req.body, now()]);
+  res.json({ id, mime, name, size: req.body.length });
+}));
+
+api.get('/calls', wrap(async (req, res) => {
+  const rows = await db.all(
+    `SELECT * FROM calls WHERE caller_id = ? OR callee_id = ? ORDER BY started_at DESC LIMIT 100`, [req.user.id, req.user.id]);
+  const out = [];
+  for (const c of rows) {
+    const otherId = c.caller_id === req.user.id ? c.callee_id : c.caller_id;
+    out.push({
+      id: c.id, chatId: c.chat_id, kind: c.kind, status: c.status, outgoing: c.caller_id === req.user.id,
+      startedAt: c.started_at, answeredAt: c.answered_at, endedAt: c.ended_at,
+      other: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [otherId])),
+    });
+  }
+  res.json(out);
+}));
+
+api.get('/ice', (req, res) => {
+  const servers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  if (process.env.TURN_URLS) servers.push({
+    urls: process.env.TURN_URLS.split(',').map(s => s.trim()),
+    username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL,
+  });
+  res.json(servers);
+});
+
+api.get('/push/key', (req, res) => res.json({ key: vapidPublic }));
+api.post('/push/subscribe', wrap(async (req, res) => {
+  const sub = req.body;
+  if (!sub || !sub.endpoint || !/^https:\/\//.test(sub.endpoint)) return res.status(400).json({ error: 'Assinatura inválida.' });
+  await db.run(`INSERT INTO push_subs (endpoint, user_id, sub) VALUES (?,?,?)
+    ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, sub = excluded.sub`, [sub.endpoint, req.user.id, JSON.stringify(sub)]);
+  res.json({ ok: true });
+}));
+
+app.use('/api', api);
+
+// Mídia: IDs aleatórios e impossíveis de adivinhar (144 bits)
+app.get('/media/:id', wrap(async (req, res) => {
+  const m = await db.get('SELECT mime, name, size, data FROM media WHERE id = ?', [req.params.id]);
+  if (!m) return res.status(404).end();
+  const safeInline = /^(image\/(png|jpeg|gif|webp|avif)|video\/|audio\/)/.test(m.mime);
+  res.setHeader('Content-Type', safeInline ? m.mime : 'application/octet-stream');
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Content-Disposition', `${safeInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.name)}`);
+  const data = Buffer.from(m.data);
+  const range = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (range) {
+    const start = range[1] ? Number(range[1]) : 0;
+    const end = range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+    if (start >= data.length || start > end) return res.status(416).end();
+    res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${data.length}`);
+    return res.end(data.subarray(start, end + 1));
+  }
+  res.end(data);
+}));
+
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, p) {
+    if (p.endsWith('sw.js') || p.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
+app.get('/healthz', (req, res) => res.send('ok'));
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande (máx. 16 MB).' });
+  console.error(err);
+  res.status(500).json({ error: 'Erro interno. Tente novamente.' });
+});
+
+// ---------- tempo real ----------
+const calls = new Map(); // callId -> {id, chatId, caller, callee, kind, state, timer, startedAt, answeredAt}
+const userCall = new Map(); // userId -> callId
+
+io.use(async (socket, next) => {
+  try {
+    const u = await userFromToken(socket.handshake.auth?.token);
+    if (!u) return next(new Error('unauthorized'));
+    socket.user = u; next();
+  } catch (e) { next(e); }
+});
+
+async function finishCall(call, status, byUserId) {
+  if (!call || call.done) return;
+  call.done = true;
+  clearTimeout(call.timer);
+  calls.delete(call.id);
+  if (userCall.get(call.caller) === call.id) userCall.delete(call.caller);
+  if (userCall.get(call.callee) === call.id) userCall.delete(call.callee);
+  const ended = now();
+  const finalStatus = call.answeredAt ? 'completed' : status;
+  await db.run('UPDATE calls SET status = ?, answered_at = ?, ended_at = ? WHERE id = ?', [finalStatus, call.answeredAt || null, ended, call.id]);
+  for (const u of [call.caller, call.callee]) toUser(u, 'call:ended', { callId: call.id, status: finalStatus, by: byUserId });
+  const duration = call.answeredAt ? Math.round((ended - call.answeredAt) / 1000) : 0;
+  await insertMessage({ chatId: call.chatId, senderId: call.caller, type: 'call', body: JSON.stringify({ kind: call.kind, status: finalStatus }), duration });
+  if (finalStatus === 'missed') {
+    const caller = await db.get('SELECT name FROM users WHERE id = ?', [call.caller]);
+    pushTo(call.callee, { kind: 'missed', chatId: call.chatId, title: 'Chamada perdida', body: `${caller.name} tentou te ligar` }).catch(() => {});
+  }
+}
+
+io.on('connection', async socket => {
+  const me = socket.user;
+  socket.join('u:' + me.id);
+  const wasOnline = online.has(me.id);
+  if (!online.has(me.id)) online.set(me.id, new Set());
+  online.get(me.id).add(socket.id);
+  if (!wasOnline) for (const c of await contactIds(me.id)) toUser(c, 'presence', { userId: me.id, online: true });
+
+  // se há chamada tocando para este usuário, reenvia
+  const pending = userCall.get(me.id);
+  if (pending) {
+    const call = calls.get(pending);
+    if (call && call.state === 'ringing' && call.callee === me.id) {
+      const caller = await db.get('SELECT * FROM users WHERE id = ?', [call.caller]);
+      socket.emit('call:incoming', { callId: call.id, chatId: call.chatId, kind: call.kind, from: publicUser(caller) });
+    }
+  }
+
+  const on = (ev, fn) => socket.on(ev, async (data, ack) => {
+    try { const r = await fn(data || {}); if (typeof ack === 'function') ack(r ?? { ok: true }); }
+    catch (e) { console.error(ev, e); if (typeof ack === 'function') ack({ error: e.message || 'Erro' }); }
+  });
+
+  on('msg:send', async d => {
+    const chatId = String(d.chatId || '');
+    if (!(await membership(chatId, me.id))) return { error: 'Você não participa desta conversa.' };
+    const type = ['text', 'image', 'video', 'audio', 'file'].includes(d.type) ? d.type : 'text';
+    const body = clean(d.body, 8000);
+    if (type === 'text' && !body) return { error: 'Mensagem vazia.' };
+    let media = null;
+    if (type !== 'text') {
+      media = await db.get('SELECT id, mime, name, size, owner_id FROM media WHERE id = ?', [String(d.mediaId || '')]);
+      if (!media || media.owner_id !== me.id) return { error: 'Arquivo não encontrado.' };
+    }
+    let replyTo = null;
+    if (d.replyTo) {
+      const r = await db.get('SELECT id FROM messages WHERE id = ? AND chat_id = ?', [String(d.replyTo), chatId]);
+      replyTo = r?.id || null;
+    }
+    const msg = await insertMessage({
+      chatId, senderId: me.id, type, body: body || null, mediaId: media?.id, mediaName: media?.name,
+      mediaSize: media?.size, mediaMime: media?.mime, duration: Number(d.duration) || null, replyTo,
+    });
+    return { message: msg };
+  });
+
+  on('msg:edit', async d => {
+    const m = await db.get('SELECT * FROM messages WHERE id = ?', [String(d.id || '')]);
+    if (!m || m.sender_id !== me.id || m.type !== 'text' || m.deleted) return { error: 'Não é possível editar.' };
+    if (now() - m.created_at > 15 * 60 * 1000) return { error: 'Só é possível editar até 15 minutos após o envio.' };
+    const body = clean(d.body, 8000);
+    if (!body) return { error: 'Mensagem vazia.' };
+    await db.run('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?', [body, now(), m.id]);
+    const out = await messageOut(await db.get('SELECT * FROM messages WHERE id = ?', [m.id]));
+    for (const u of await activeMemberIds(m.chat_id)) toUser(u, 'msg:update', out);
+  });
+
+  on('msg:delete', async d => {
+    const m = await db.get('SELECT * FROM messages WHERE id = ?', [String(d.id || '')]);
+    if (!m || m.sender_id !== me.id) return { error: 'Não é possível apagar.' };
+    await db.run('UPDATE messages SET deleted = 1, body = NULL WHERE id = ?', [m.id]);
+    if (m.media_id) await db.run('DELETE FROM media WHERE id = ?', [m.media_id]);
+    const out = await messageOut(await db.get('SELECT * FROM messages WHERE id = ?', [m.id]));
+    for (const u of await activeMemberIds(m.chat_id)) toUser(u, 'msg:update', out);
+  });
+
+  on('msg:react', async d => {
+    const m = await db.get('SELECT * FROM messages WHERE id = ?', [String(d.id || '')]);
+    if (!m || !(await membership(m.chat_id, me.id))) return { error: 'Sem acesso.' };
+    const emoji = clean(d.emoji, 16);
+    const cur = await db.get('SELECT emoji FROM reactions WHERE message_id = ? AND user_id = ?', [m.id, me.id]);
+    if (!emoji || cur?.emoji === emoji) await db.run('DELETE FROM reactions WHERE message_id = ? AND user_id = ?', [m.id, me.id]);
+    else await db.run(`INSERT INTO reactions (message_id, user_id, emoji) VALUES (?,?,?)
+      ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = excluded.emoji`, [m.id, me.id, emoji]);
+    const out = await messageOut(m);
+    for (const u of await activeMemberIds(m.chat_id)) toUser(u, 'msg:update', out);
+  });
+
+  on('typing', async d => {
+    const chatId = String(d.chatId || '');
+    if (!(await membership(chatId, me.id))) return;
+    for (const u of await activeMemberIds(chatId)) if (u !== me.id)
+      toUser(u, 'typing', { chatId, userId: me.id, on: !!d.on, kind: d.kind === 'audio' ? 'audio' : 'text' });
+  });
+
+  on('receipt', async d => {
+    const chatId = String(d.chatId || '');
+    const row = await membership(chatId, me.id);
+    if (!row) return;
+    const t = Math.min(Number(d.at) || now(), now());
+    const read = d.kind === 'read' ? Math.max(row.last_read, t) : row.last_read;
+    const deliv = Math.max(row.last_delivered, t);
+    if (read === row.last_read && deliv === row.last_delivered) return;
+    await db.run('UPDATE members SET last_read = ?, last_delivered = ? WHERE chat_id = ? AND user_id = ?', [read, deliv, chatId, me.id]);
+    for (const u of await activeMemberIds(chatId)) toUser(u, 'receipt', { chatId, userId: me.id, lastRead: read, lastDelivered: deliv });
+  });
+
+  on('delivered:all', async () => {
+    // marca como entregue tudo o que chegou enquanto o usuário estava offline
+    const rows = await db.all('SELECT chat_id, last_read, last_delivered FROM members WHERE user_id = ? AND left_at = 0', [me.id]);
+    const t = now();
+    for (const r of rows) {
+      const latest = await db.get('SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?', [r.chat_id]);
+      if (!latest?.t || latest.t <= r.last_delivered) continue;
+      await db.run('UPDATE members SET last_delivered = ? WHERE chat_id = ? AND user_id = ?', [t, r.chat_id, me.id]);
+      for (const u of await activeMemberIds(r.chat_id)) toUser(u, 'receipt', { chatId: r.chat_id, userId: me.id, lastRead: r.last_read, lastDelivered: t });
+    }
+  });
+
+  // ----- chamadas -----
+  on('call:invite', async d => {
+    const chatId = String(d.chatId || '');
+    const chat = await db.get('SELECT * FROM chats WHERE id = ?', [chatId]);
+    if (!chat || chat.type !== 'dm' || !(await membership(chatId, me.id))) return { error: 'Chamadas estão disponíveis em conversas individuais.' };
+    const calleeId = (await activeMemberIds(chatId)).find(x => x !== me.id);
+    if (!calleeId) return { error: 'Contato indisponível.' };
+    if (userCall.has(me.id)) return { error: 'Você já está em uma chamada.' };
+    const kind = d.kind === 'video' ? 'video' : 'audio';
+    const id = uid(10);
+    await db.run('INSERT INTO calls (id, chat_id, caller_id, callee_id, kind, status, started_at) VALUES (?,?,?,?,?,?,?)',
+      [id, chatId, me.id, calleeId, kind, 'ringing', now()]);
+    const call = { id, chatId, caller: me.id, callee: calleeId, kind, state: 'ringing', callerSocket: socket.id };
+    calls.set(id, call);
+    userCall.set(me.id, id);
+    if (userCall.has(calleeId)) {
+      setTimeout(() => finishCall(call, 'busy', calleeId), 1500);
+      return { callId: id, busy: true };
+    }
+    userCall.set(calleeId, id);
+    call.timer = setTimeout(() => finishCall(call, 'missed'), RING_TIMEOUT);
+    toUser(calleeId, 'call:incoming', { callId: id, chatId, kind, from: publicUser(me) });
+    pushTo(calleeId, { kind: 'call', chatId, callId: id, title: kind === 'video' ? 'Chamada de vídeo' : 'Chamada de voz', body: `${me.name} está te ligando…` }, { ttl: 45 }).catch(() => {});
+    return { callId: id, online: online.has(calleeId) };
+  });
+
+  on('call:ringing', async d => {
+    const call = calls.get(String(d.callId || ''));
+    if (call && call.callee === me.id) toUser(call.caller, 'call:ringing', { callId: call.id });
+  });
+
+  on('call:accept', async d => {
+    const call = calls.get(String(d.callId || ''));
+    if (!call || call.callee !== me.id || call.state !== 'ringing') return { error: 'A chamada já terminou.' };
+    call.state = 'active'; call.answeredAt = now(); call.calleeSocket = socket.id;
+    clearTimeout(call.timer);
+    await db.run("UPDATE calls SET status = 'active', answered_at = ? WHERE id = ?", [call.answeredAt, call.id]);
+    toUser(call.caller, 'call:accepted', { callId: call.id });
+    // avisa os outros aparelhos do mesmo usuário para pararem de tocar
+    socket.to('u:' + me.id).emit('call:ended', { callId: call.id, status: 'answered_elsewhere' });
+    return { ok: true };
+  });
+
+  on('call:reject', async d => {
+    const call = calls.get(String(d.callId || ''));
+    if (call && call.callee === me.id) await finishCall(call, 'declined', me.id);
+  });
+
+  on('call:end', async d => {
+    const call = calls.get(String(d.callId || ''));
+    if (call && (call.caller === me.id || call.callee === me.id)) await finishCall(call, call.caller === me.id && !call.answeredAt ? 'cancelled' : 'declined', me.id);
+  });
+
+  on('call:signal', async d => {
+    const call = calls.get(String(d.callId || ''));
+    if (!call || (call.caller !== me.id && call.callee !== me.id)) return;
+    const to = call.caller === me.id ? call.callee : call.caller;
+    const sock = to === call.callee ? call.calleeSocket : call.callerSocket;
+    if (sock) io.to(sock).emit('call:signal', { callId: call.id, data: d.data });
+    else toUser(to, 'call:signal', { callId: call.id, data: d.data });
+  });
+
+  on('call:state', async d => {
+    // compartilha estado de microfone/câmera com o outro lado
+    const call = calls.get(String(d.callId || ''));
+    if (!call) return;
+    const to = call.caller === me.id ? call.callee : call.caller;
+    toUser(to, 'call:state', { callId: call.id, muted: !!d.muted, camera: !!d.camera });
+  });
+
+  socket.on('disconnect', async () => {
+    const set = online.get(me.id);
+    if (set) { set.delete(socket.id); if (!set.size) online.delete(me.id); }
+    // se o aparelho que estava na chamada desconectou e não voltou em 15s, encerra a chamada
+    const cid = userCall.get(me.id);
+    const call = cid && calls.get(cid);
+    if (call && (call.callerSocket === socket.id || call.calleeSocket === socket.id || (call.state === 'ringing' && !online.has(me.id)))) {
+      setTimeout(() => { if (!online.has(me.id)) finishCall(call, call.answeredAt ? 'completed' : 'missed', me.id); }, 15000);
+    }
+    if (!online.has(me.id)) {
+      const t = now();
+      await db.run('UPDATE users SET last_seen = ? WHERE id = ?', [t, me.id]).catch(() => {});
+      for (const c of await contactIds(me.id).catch(() => [])) toUser(c, 'presence', { userId: me.id, online: false, lastSeen: t });
+    }
+  });
+});
+
+(async () => {
+  db = await open();
+  await setupPush();
+  server.listen(PORT, () => console.log(`Hello rodando em http://localhost:${PORT} (banco: ${db.kind})`));
+})();

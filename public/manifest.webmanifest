@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "Hello",
+  "short_name": "Hello",
+  "description": "Mensagens, chamadas de voz e de vídeo grátis.",
+  "lang": "pt-BR",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#F2F4F8",
+  "theme_color": "#007AFF",
+  "categories": ["social", "communication"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/icons/screen-mobile.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Conversas no Hello" },
+    { "src": "/icons/screen-desktop.png", "sizes": "1440x900", "type": "image/png", "form_factor": "wide", "label": "Hello no computador" }
+  ],
+  "shortcuts": [
+    { "name": "Nova conversa", "url": "/?source=shortcut", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
