@@ -1,0 +1,1293 @@
+    :root {
+      --bg-base: #F2F4F8;
+      --bg-mesh-1: rgba(0, 122, 255, 0.09);
+      --bg-mesh-2: rgba(90, 200, 250, 0.11);
+      --bg-mesh-3: rgba(175, 82, 222, 0.06);
+      --glass-nav: rgba(248, 250, 253, 0.72);
+      --glass-pill: rgba(255, 255, 255, 0.56);
+      --glass-bubble-in: rgba(255, 255, 255, 0.58);
+      --glass-bubble-out: rgba(0, 122, 255, 0.84);
+      --glass-sheet: rgba(252, 253, 255, 0.86);
+      --glass-border: rgba(255, 255, 255, 0.75);
+      --avatar-ring: rgba(255, 255, 255, 0.85);
+      --avatar-ring-shadow: rgba(15, 23, 42, 0.10);
+      --text-primary: #0F172A;
+      --text-secondary: rgba(15, 23, 42, 0.56);
+      --text-tertiary: rgba(15, 23, 42, 0.38);
+      --accent: #007AFF;
+      --accent-soft: rgba(0, 122, 255, 0.14);
+      --online-green: #34C759;
+      --unread-blue: #007AFF;
+      --seg-bg: rgba(118, 118, 128, 0.12);
+      --seg-thumb: rgba(255, 255, 255, 0.92);
+      --shadow-soft: 0 10px 30px rgba(15, 23, 42, 0.07);
+      --shadow-float: 0 18px 42px rgba(15, 23, 42, 0.16);
+      --blur-strength: 24px;
+      --font-apple: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Inter, sans-serif;
+    }
+
+    body.dark {
+      --bg-base: #06080D;
+      --bg-mesh-1: rgba(10, 132, 255, 0.16);
+      --bg-mesh-2: rgba(94, 92, 230, 0.14);
+      --bg-mesh-3: rgba(48, 209, 88, 0.06);
+      --glass-nav: rgba(16, 20, 28, 0.72);
+      --glass-pill: rgba(255, 255, 255, 0.08);
+      --glass-bubble-in: rgba(255, 255, 255, 0.10);
+      --glass-bubble-out: rgba(10, 132, 255, 0.82);
+      --glass-sheet: rgba(22, 26, 36, 0.88);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --avatar-ring: rgba(255, 255, 255, 0.28);
+      --avatar-ring-shadow: rgba(0, 0, 0, 0.45);
+      --text-primary: #F8FAFC;
+      --text-secondary: rgba(248, 250, 252, 0.62);
+      --text-tertiary: rgba(248, 250, 252, 0.38);
+      --accent: #0A84FF;
+      --accent-soft: rgba(10, 132, 255, 0.22);
+      --online-green: #30D158;
+      --unread-blue: #0A84FF;
+      --seg-bg: rgba(255, 255, 255, 0.09);
+      --seg-thumb: rgba(255, 255, 255, 0.18);
+      --shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.38);
+      --shadow-float: 0 22px 48px rgba(0, 0, 0, 0.65);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: var(--font-apple);
+      background: var(--bg-base);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.35s ease, color 0.3s ease;
+    }
+
+    /* Ambient Apple visionOS / iOS Wallpaper Mesh */
+    .ambient-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 15% 12%, var(--bg-mesh-1) 0%, transparent 48%),
+        radial-gradient(circle at 85% 22%, var(--bg-mesh-2) 0%, transparent 50%),
+        radial-gradient(circle at 50% 88%, var(--bg-mesh-3) 0%, transparent 55%);
+    }
+
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      max-width: 540px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top Apple Frosted Bar (Only Mensagens & Conexões) */
+    .top-glass-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: max(14px, env(safe-area-inset-top)) 18px 12px;
+      background: var(--glass-nav);
+      backdrop-filter: blur(var(--blur-strength)) saturate(190%);
+      -webkit-backdrop-filter: blur(var(--blur-strength)) saturate(190%);
+    }
+
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+
+    .brand-orbit-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #007AFF, #5AC8FA);
+      box-shadow: 0 0 12px rgba(0, 122, 255, 0.55);
+    }
+
+    .top-segmented {
+      position: relative;
+      display: inline-flex;
+      background: var(--seg-bg);
+      padding: 3px;
+      border-radius: 999px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .top-seg-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-apple);
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      padding: 6px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 0.25s ease;
+    }
+
+    .top-seg-btn.active {
+      color: var(--text-primary);
+    }
+
+    .top-seg-indicator {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      background: var(--seg-thumb);
+      border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+      transition: transform 0.34s cubic-bezier(0.34, 1.36, 0.64, 1);
+      z-index: 1;
+    }
+
+    .theme-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-pill);
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(14px);
+      transition: transform 0.2s ease, background 0.25s ease;
+    }
+
+    .theme-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Exclusive Single-View Pages */
+    .view-page {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-bottom: 92px;
+      animation: applePageFade 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .view-page.active {
+      display: flex;
+    }
+
+    @keyframes applePageFade {
+      from { opacity: 0; transform: translateY(6px) scale(0.992); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .view-page::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* User Profile Header (Clean, borderless container, subtle ring around photo) */
+    .user-hero-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px 10px;
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+
+    .user-hero-header:active {
+      opacity: 0.72;
+    }
+
+    .user-hero-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .user-hero-avatar-wrap {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      padding: 2.5px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 1.5px var(--glass-border), 0 6px 18px var(--avatar-ring-shadow);
+      flex-shrink: 0;
+    }
+
+    .user-hero-avatar-wrap img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .user-hero-status-dot {
+      position: absolute;
+      bottom: 1px;
+      right: 1px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--online-green);
+      border: 2.5px solid var(--bg-base);
+    }
+
+    .user-hero-meta h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--text-primary);
+    }
+
+    .user-hero-meta p {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .user-hero-chevron {
+      color: var(--text-tertiary);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* Sub-filter Pill (Conversas / Grupos) */
+    .chat-filter-row {
+      padding: 4px 20px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .sub-segmented {
+      display: inline-flex;
+      background: var(--seg-bg);
+      padding: 2.5px;
+      border-radius: 999px;
+    }
+
+    .sub-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-apple);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.22s ease;
+    }
+
+    .sub-seg-btn.active {
+      background: var(--seg-thumb);
+      color: var(--text-primary);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.07);
+    }
+
+    .drag-hint-pill {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      letter-spacing: -0.01em;
+    }
+
+    /* Seamless Borderless Conversation List (No balloons, no lines) */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      padding: 2px 10px;
+      gap: 2px;
+    }
+
+    .chat-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 12px;
+      border-radius: 20px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, background 0.2s ease;
+    }
+
+    .chat-row:active {
+      background: rgba(120, 120, 128, 0.08);
+      transform: scale(0.99);
+    }
+
+    .chat-row.drop-target {
+      background: var(--accent-soft);
+      transform: scale(1.025);
+    }
+
+    .chat-row.drop-target .avatar-ring-frame {
+      box-shadow: 0 0 0 3px var(--accent), 0 8px 24px rgba(0, 122, 255, 0.32);
+      transform: scale(1.06);
+    }
+
+    .chat-row.dragging-source {
+      opacity: 0.42;
+    }
+
+    /* Avatar Circular Photo with Enhanced Subtle Contour & Integrated Blue Ring Around Green Dot */
+    .avatar-ring-frame {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      padding: 2.5px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 1.8px var(--glass-border), 0 6px 16px var(--avatar-ring-shadow);
+      flex-shrink: 0;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+    }
+
+    .avatar-ring-frame img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Group Photo Collage */
+    .group-collage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      background: var(--accent-soft);
+    }
+
+    .group-collage img:first-child {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 64%;
+      height: 64%;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1.5px solid var(--bg-base);
+    }
+
+    .group-collage img:last-child {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      width: 64%;
+      height: 64%;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1.5px solid var(--bg-base);
+    }
+
+    /* Presence Dot + Blue Unread Ring Around It */
+    .presence-badge {
+      position: absolute;
+      bottom: 1px;
+      right: 1px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--online-green);
+      border: 2px solid var(--bg-base);
+      transition: all 0.25s ease;
+    }
+
+    .presence-badge.offline {
+      background: #94A3B8;
+    }
+
+    .presence-badge.has-unread {
+      box-shadow: 0 0 0 2.5px var(--unread-blue);
+    }
+
+    .presence-badge.offline.has-unread {
+      background: var(--unread-blue);
+      box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.35);
+    }
+
+    .chat-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .chat-top-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+
+    .chat-name {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chat-row.unread .chat-name {
+      font-weight: 700;
+    }
+
+    .chat-time {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      flex-shrink: 0;
+    }
+
+    .chat-row.unread .chat-time {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .chat-preview {
+      font-size: 14px;
+      line-height: 1.35;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chat-row.unread .chat-preview {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    /* Ghost Avatar Orb During Drag (ONLY the circular photo orb) */
+    .drag-avatar-ghost {
+      position: fixed;
+      z-index: 9999;
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      padding: 3px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 2.5px var(--accent), 0 18px 38px rgba(0, 122, 255, 0.38);
+      pointer-events: none;
+      transform: translate(-50%, -50%) scale(1.08);
+      display: none;
+      transition: transform 0.12s ease;
+    }
+
+    .drag-avatar-ghost img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    /* Floating Frosted Search Pill (Bottom Right) */
+    .floating-search-container {
+      position: fixed;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      right: max(18px, calc(50vw - 252px));
+      z-index: 45;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .frosted-search-pill {
+      display: flex;
+      align-items: center;
+      height: 48px;
+      width: 48px;
+      border-radius: 999px;
+      background: var(--glass-nav);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(26px) saturate(200%);
+      -webkit-backdrop-filter: blur(26px) saturate(200%);
+      box-shadow: var(--shadow-float);
+      overflow: hidden;
+      transition: width 0.38s cubic-bezier(0.34, 1.36, 0.64, 1), padding 0.3s ease;
+    }
+
+    .frosted-search-pill.expanded {
+      width: min(330px, calc(100vw - 36px));
+      padding: 0 12px 0 6px;
+    }
+
+    .search-glass-trigger {
+      width: 46px;
+      height: 46px;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .search-glass-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: var(--font-apple);
+      font-size: 15px;
+      outline: none;
+      opacity: 0;
+      width: 0;
+      transition: opacity 0.22s ease;
+      user-select: text;
+    }
+
+    .frosted-search-pill.expanded .search-glass-input {
+      opacity: 1;
+      width: 100%;
+    }
+
+    .search-clear-btn {
+      display: none;
+      border: none;
+      background: rgba(120, 120, 128, 0.2);
+      color: var(--text-primary);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 12px;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .frosted-search-pill.expanded .search-clear-btn {
+      display: flex;
+    }
+
+    /* CONEXÕES — Apple Find My / AirDrop Orbital Radar */
+    .radar-header {
+      padding: 14px 20px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .radar-header h2 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+
+    .radar-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulseOrb 2s infinite;
+    }
+
+    @keyframes pulseOrb {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.45; }
+    }
+
+    .orbital-stage {
+      position: relative;
+      width: 100%;
+      height: 470px;
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .orbit-ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      pointer-events: none;
+    }
+
+    .orbit-ring.r1 { width: 156px; height: 156px; }
+    .orbit-ring.r2 { width: 276px; height: 276px; }
+    .orbit-ring.r3 { width: 392px; height: 392px; opacity: 0.65; }
+
+    /* Center User Node (+) */
+    .radar-center-node {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .center-plus-orb {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: var(--glass-pill);
+      border: 2px solid var(--glass-border);
+      backdrop-filter: blur(22px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 32px rgba(0, 122, 255, 0.22);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+      overflow: hidden;
+    }
+
+    .center-plus-orb:active {
+      transform: scale(0.92);
+    }
+
+    .center-plus-orb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    .center-node-label {
+      margin-top: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      background: var(--glass-pill);
+      border: 1px solid var(--glass-border);
+      padding: 3px 10px;
+      border-radius: 999px;
+      backdrop-filter: blur(14px);
+    }
+
+    /* Floating Photo Orbs in Radar (Only circular photos + tiny intent pill) */
+    .orbit-node {
+      position: absolute;
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      transform: translate(-50%, -50%);
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      animation: gentleFloat 5s ease-in-out infinite;
+    }
+
+    .orbit-node:hover {
+      transform: translate(-50%, -50%) scale(1.08);
+      z-index: 15;
+    }
+
+    @keyframes gentleFloat {
+      0%, 100% { margin-top: 0px; }
+      50% { margin-top: -5px; }
+    }
+
+    .orbit-photo-circle {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      padding: 2.5px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 1.8px var(--glass-border), 0 10px 24px var(--avatar-ring-shadow);
+    }
+
+    .orbit-photo-circle img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .orbit-count-badge {
+      position: absolute;
+      top: -2px;
+      right: -3px;
+      background: var(--accent);
+      color: #FFF;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      border: 2px solid var(--bg-base);
+    }
+
+    .orbit-intent-tag {
+      margin-top: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      background: var(--glass-nav);
+      border: 1px solid var(--glass-border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+    }
+
+    /* FULL-SCREEN CONVERSATION / ROOM VIEW (Apple iMessage + visionOS Translucent Bubbles) */
+    .thread-view {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      max-width: 540px;
+      margin: 0 auto;
+      background: var(--bg-base);
+      display: none;
+      flex-direction: column;
+      animation: slideInRight 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .thread-view.active {
+      display: flex;
+    }
+
+    @keyframes slideInRight {
+      from { transform: translateX(24px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    .thread-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+      background: var(--glass-nav);
+      backdrop-filter: blur(24px) saturate(190%);
+      -webkit-backdrop-filter: blur(24px) saturate(190%);
+    }
+
+    .apple-back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-family: var(--font-apple);
+      font-size: 16.5px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 6px 4px;
+    }
+
+    .thread-center-identity {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .thread-center-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      padding: 1.5px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 1.5px var(--glass-border);
+      margin-bottom: 3px;
+    }
+
+    .thread-center-avatar img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    .thread-center-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .thread-center-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .save-group-pill {
+      border: 1px solid var(--glass-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-apple);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .messages-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .messages-stream::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Translucent Frosted Glass Message Bubbles (Never heavily boxed) */
+    .msg-bubble-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+    }
+
+    .msg-bubble-row.incoming {
+      align-self: flex-start;
+    }
+
+    .msg-bubble-row.outgoing {
+      align-self: flex-end;
+    }
+
+    .msg-sender-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin: 0 0 3px 12px;
+    }
+
+    .glass-msg-bubble {
+      position: relative;
+      padding: 10px 15px;
+      border-radius: 20px;
+      font-size: 15px;
+      line-height: 1.38;
+      letter-spacing: -0.01em;
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      transition: transform 0.18s ease;
+    }
+
+    .msg-bubble-row.incoming .glass-msg-bubble {
+      background: var(--glass-bubble-in);
+      color: var(--text-primary);
+      border-bottom-left-radius: 6px;
+    }
+
+    .msg-bubble-row.outgoing .glass-msg-bubble {
+      background: var(--glass-bubble-out);
+      color: #FFFFFF;
+      border-bottom-right-radius: 6px;
+    }
+
+    .msg-meta-time {
+      font-size: 10.5px;
+      color: var(--text-tertiary);
+      margin-top: 3px;
+      padding: 0 6px;
+      align-self: flex-end;
+    }
+
+    .tapback-chip {
+      position: absolute;
+      top: -10px;
+      right: 8px;
+      background: var(--glass-sheet);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      padding: 2px 6px;
+      font-size: 12px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    .composer-glass-bar {
+      padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--glass-nav);
+      backdrop-filter: blur(24px);
+    }
+
+    .composer-input-pill {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background: var(--glass-pill);
+      border: 1px solid var(--glass-border);
+      border-radius: 999px;
+      padding: 4px 6px 4px 16px;
+    }
+
+    .composer-input-pill input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: var(--font-apple);
+      font-size: 15px;
+      outline: none;
+      user-select: text;
+    }
+
+    .send-arrow-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: var(--accent);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.18s ease;
+    }
+
+    .send-arrow-btn:active {
+      transform: scale(0.9);
+    }
+
+    /* EXCLUSIVE PROFILE & SETTINGS PAGES (Apple iOS Settings Style) */
+    .profile-subpage {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      max-width: 540px;
+      margin: 0 auto;
+      background: var(--bg-base);
+      display: none;
+      flex-direction: column;
+      overflow-y: auto;
+      padding-bottom: 36px;
+      animation: slideInRight 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .profile-subpage.active {
+      display: flex;
+    }
+
+    .profile-hero-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 20px 22px;
+      text-align: center;
+    }
+
+    .profile-large-ring {
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      padding: 3px;
+      background: var(--avatar-ring);
+      box-shadow: 0 0 0 2px var(--glass-border), 0 12px 28px var(--avatar-ring-shadow);
+      margin-bottom: 12px;
+    }
+
+    .profile-large-ring img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    .ios-settings-group {
+      margin: 0 18px 18px;
+      border-radius: 20px;
+      background: var(--glass-pill);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(20px);
+      overflow: hidden;
+    }
+
+    .ios-settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+
+    .ios-settings-row:not(:last-child) {
+      border-bottom: 0.5px solid rgba(120, 120, 128, 0.16);
+    }
+
+    .ios-settings-row:active {
+      background: rgba(120, 120, 128, 0.1);
+    }
+
+    .settings-row-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 15.5px;
+      font-weight: 500;
+    }
+
+    .settings-icon-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFF;
+      font-size: 14px;
+    }
+
+    .ios-switch {
+      position: relative;
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(120, 120, 128, 0.26);
+      border: none;
+      cursor: pointer;
+      transition: background 0.25s ease;
+    }
+
+    .ios-switch.on {
+      background: var(--online-green);
+    }
+
+    .ios-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #FFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .ios-switch.on::after {
+      transform: translateX(20px);
+    }
+
+    /* APPLE BOTTOM SHEET MODAL (Group Creation & Radar Intent) */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0, 0, 0, 0.34);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.active {
+      display: flex;
+    }
+
+    .apple-bottom-sheet {
+      width: 100%;
+      max-width: 540px;
+      background: var(--glass-sheet);
+      border-top: 1px solid var(--glass-border);
+      border-radius: 28px 28px 0 0;
+      padding: 10px 22px max(26px, env(safe-area-inset-bottom));
+      backdrop-filter: blur(32px) saturate(210%);
+      -webkit-backdrop-filter: blur(32px) saturate(210%);
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.18);
+      animation: sheetRise 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes sheetRise {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+
+    .sheet-grabber {
+      width: 38px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(120, 120, 128, 0.32);
+      margin: 0 auto 16px;
+    }
+
+    .merged-avatars-preview {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 8px 0 16px;
+    }
+
+    .merged-avatars-preview img {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid var(--bg-base);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+    }
+
+    .merged-avatars-preview img:last-child {
+      margin-left: -16px;
+    }
+
+    .sheet-input {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-pill);
+      color: var(--text-primary);
+      font-family: var(--font-apple);
+      font-size: 16px;
+      outline: none;
+      margin-bottom: 14px;
+      user-select: text;
+    }
+
+    .intent-chips-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .intent-chip {
+      border: 1px solid var(--glass-border);
+      background: var(--glass-pill);
+      color: var(--text-primary);
+      font-family: var(--font-apple);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .intent-chip.selected {
+      background: var(--accent);
+      color: #FFF;
+      border-color: var(--accent);
+    }
+
+    .apple-primary-btn {
+      width: 100%;
+      padding: 14px;
+      border-radius: 16px;
+      border: none;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-family: var(--font-apple);
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.15s ease;
+    }
+
+    .apple-primary-btn:active {
+      transform: scale(0.985);
+      opacity: 0.9;
+    }
+
+    /* Toast Notification */
+    .apple-toast {
+      position: fixed;
+      top: max(68px, calc(env(safe-area-inset-top) + 56px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-14px);
+      z-index: 100;
+      background: var(--glass-sheet);
+      border: 1px solid var(--glass-border);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 9px 18px;
+      border-radius: 999px;
+      backdrop-filter: blur(24px);
+      box-shadow: var(--shadow-float);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .apple-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Face ID Liveness Ring */
+    .faceid-scanner {
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      margin: 12px auto;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 3px solid var(--glass-border);
+    }
+
+    .faceid-scanner.scanning {
+      border-color: var(--accent);
+      box-shadow: 0 0 24px rgba(0, 122, 255, 0.35);
+    }
+
+    .faceid-scanner.verified {
+      border-color: var(--online-green);
+      box-shadow: 0 0 24px rgba(52, 199, 89, 0.35);
+    }

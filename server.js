@@ -44,6 +44,13 @@ const publicUser = u => u && ({
   id: u.id, username: u.username, name: u.name, about: u.about, avatar: u.avatar,
   lastSeen: u.last_seen || 0, online: online.has(u.id),
 });
+const selfUser = u => u && ({ ...publicUser(u), readReceipts: u.read_receipts !== 0, radarVisible: u.radar_visible !== 0 });
+const RADAR_TTL = 6 * 3600 * 1000;
+function distanceKm(a, b, c, d) {
+  const R = 6371, toR = x => x * Math.PI / 180;
+  const h = Math.sin(toR(c - a) / 2) ** 2 + Math.cos(toR(a)) * Math.cos(toR(c)) * Math.sin(toR(d - b) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 
 // presença: userId -> Set(socketId)
 const online = new Map();
@@ -97,8 +104,9 @@ async function messageOut(m) {
 
 async function chatOut(chat, me) {
   const mem = await db.all(
-    `SELECT m.user_id, m.role, m.last_read, m.last_delivered, m.left_at, u.username, u.name, u.about, u.avatar, u.last_seen
+    `SELECT m.user_id, m.role, m.last_read, m.last_delivered, m.left_at, u.username, u.name, u.about, u.avatar, u.last_seen, u.read_receipts
      FROM members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?`, [chat.id]);
+  const iSeeReads = me.read_receipts !== 0;
   const mine = mem.find(x => x.user_id === me.id);
   const myRow = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [chat.id, me.id]);
   const last = await db.get(
@@ -112,10 +120,12 @@ async function chatOut(chat, me) {
     id: chat.id, type: chat.type, name: chat.name, avatar: chat.avatar, createdAt: chat.created_at,
     createdBy: chat.created_by,
     members: mem.map(x => ({
-      id: x.user_id, role: x.role, lastRead: x.last_read, lastDelivered: x.last_delivered, left: !!x.left_at,
+      id: x.user_id, role: x.role, left: !!x.left_at, lastDelivered: x.last_delivered,
+      lastRead: x.user_id === me.id || (iSeeReads && x.read_receipts !== 0) ? x.last_read : 0,
       username: x.username, name: x.name, about: x.about, avatar: x.avatar, lastSeen: x.last_seen, online: online.has(x.user_id),
     })),
-    me: { role: mine?.role, pinned: !!myRow.pinned, muted: !!myRow.muted, left: !!myRow.left_at, clearedAt: myRow.cleared_at },
+    me: { role: mine?.role, pinned: !!myRow.pinned, muted: !!myRow.muted, left: !!myRow.left_at, clearedAt: myRow.cleared_at, saved: !!myRow.saved },
+    intent: chat.intent, expiresAt: chat.expires_at,
     lastMessage: await messageOut(last),
     unread: Number(unread?.n || 0),
   };
@@ -179,8 +189,8 @@ async function notifyMessage(msg) {
     if (r.muted || online.has(r.user_id)) continue;
     await pushTo(r.user_id, {
       kind: 'message', chatId: msg.chatId,
-      title: chat.type === 'group' ? chat.name : sender.name,
-      body: chat.type === 'group' ? `${sender.name}: ${text}` : text,
+      title: chat.type !== 'dm' ? chat.name : sender.name,
+      body: chat.type !== 'dm' ? `${sender.name}: ${text}` : text,
     });
   }
 }
@@ -211,7 +221,7 @@ api.post('/register', wrap(async (req, res) => {
     [id, username, name, hashPassword(password), now(), now()]);
   const token = uid(32);
   await db.run('INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)', [token, id, now()]);
-  res.json({ token, user: publicUser(await db.get('SELECT * FROM users WHERE id = ?', [id])) });
+  res.json({ token, user: selfUser(await db.get('SELECT * FROM users WHERE id = ?', [id])) });
 }));
 
 api.post('/login', wrap(async (req, res) => {
@@ -221,7 +231,7 @@ api.post('/login', wrap(async (req, res) => {
   if (!u || !checkPassword(String(req.body.password || ''), u.pass_hash)) return res.status(401).json({ error: 'Usuário ou senha incorretos.' });
   const token = uid(32);
   await db.run('INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)', [token, u.id, now()]);
-  res.json({ token, user: publicUser(u) });
+  res.json({ token, user: selfUser(u) });
 }));
 
 api.use(auth);
@@ -232,7 +242,17 @@ api.post('/logout', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-api.get('/me', (req, res) => res.json(publicUser(req.user)));
+api.get('/me', (req, res) => res.json(selfUser(req.user)));
+
+api.get('/me/storage', wrap(async (req, res) => {
+  const r = await db.get('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM media WHERE owner_id = ?', [req.user.id]);
+  res.json({ files: Number(r.n), bytes: Number(r.bytes) });
+}));
+
+api.post('/logout-others', wrap(async (req, res) => {
+  await db.run('DELETE FROM sessions WHERE user_id = ? AND token <> ?', [req.user.id, req.token]);
+  res.json({ ok: true });
+}));
 
 api.patch('/me', wrap(async (req, res) => {
   const u = req.user;
@@ -240,13 +260,17 @@ api.patch('/me', wrap(async (req, res) => {
   const about = req.body.about !== undefined ? clean(req.body.about, 140) : u.about;
   const avatar = req.body.avatar !== undefined ? (req.body.avatar ? clean(req.body.avatar, 40) : null) : u.avatar;
   await db.run('UPDATE users SET name = ?, about = ?, avatar = ? WHERE id = ?', [name, about, avatar, u.id]);
+  if (req.body.readReceipts !== undefined) await db.run('UPDATE users SET read_receipts = ? WHERE id = ?', [req.body.readReceipts ? 1 : 0, u.id]);
+  if (req.body.radarVisible !== undefined) await db.run('UPDATE users SET radar_visible = ? WHERE id = ?', [req.body.radarVisible ? 1 : 0, u.id]);
   if (req.body.password) {
     if (String(req.body.password).length < 6) return res.status(400).json({ error: 'A senha precisa ter pelo menos 6 caracteres.' });
     await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(String(req.body.password)), u.id]);
   }
   const out = publicUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id]));
-  for (const c of [u.id, ...(await contactIds(u.id))]) toUser(c, 'user:update', out);
-  res.json(out);
+  for (const c of await contactIds(u.id)) toUser(c, 'user:update', out);
+  const mine = selfUser(await db.get('SELECT * FROM users WHERE id = ?', [u.id]));
+  toUser(u.id, 'user:update', mine);
+  res.json(mine);
 }));
 
 api.get('/users/search', wrap(async (req, res) => {
@@ -334,7 +358,7 @@ api.delete('/chats/:id/members/:uid', wrap(async (req, res) => {
   const chatId = req.params.id, target = req.params.uid;
   const m = await membership(chatId, req.user.id);
   const chat = await db.get('SELECT * FROM chats WHERE id = ?', [chatId]);
-  if (!m || chat.type !== 'group' || (target !== req.user.id && m.role !== 'admin')) return res.status(403).json({ error: 'Sem permissão.' });
+  if (!m || chat.type === 'dm' || (target !== req.user.id && m.role !== 'admin')) return res.status(403).json({ error: 'Sem permissão.' });
   const tu = await db.get('SELECT name FROM users WHERE id = ?', [target]);
   await db.run('UPDATE members SET left_at = ?, role = ? WHERE chat_id = ? AND user_id = ?', [now(), 'member', chatId, target]);
   // Se o último admin sair, promove o membro mais antigo
@@ -363,7 +387,8 @@ api.patch('/chats/:id/me', wrap(async (req, res) => {
   const pinned = req.body.pinned !== undefined ? (req.body.pinned ? 1 : 0) : row.pinned;
   const muted = req.body.muted !== undefined ? (req.body.muted ? 1 : 0) : row.muted;
   const cleared = req.body.clear ? now() : row.cleared_at;
-  await db.run('UPDATE members SET pinned = ?, muted = ?, cleared_at = ? WHERE chat_id = ? AND user_id = ?', [pinned, muted, cleared, req.params.id, req.user.id]);
+  const saved = req.body.saved !== undefined ? (req.body.saved ? 1 : 0) : row.saved;
+  await db.run('UPDATE members SET pinned = ?, muted = ?, cleared_at = ?, saved = ? WHERE chat_id = ? AND user_id = ?', [pinned, muted, cleared, saved, req.params.id, req.user.id]);
   const chat = await db.get('SELECT * FROM chats WHERE id = ?', [req.params.id]);
   const out = await chatOut(chat, req.user);
   toUser(req.user.id, 'chat:update', out);
@@ -392,6 +417,76 @@ api.get('/chats/:id/media', wrap(async (req, res) => {
   const out = [];
   for (const r of rows) out.push(await messageOut(r));
   res.json(out);
+}));
+
+// ---------- Conexões (radar de rodinhas por intenção) ----------
+async function radarRoomOut(c, viewer, lat, lng) {
+  const creator = await db.get('SELECT * FROM users WHERE id = ?', [c.created_by]);
+  const cnt = await db.get('SELECT COUNT(*) AS n FROM members WHERE chat_id = ? AND left_at = 0', [c.id]);
+  const n = Number(cnt.n);
+  const joined = await db.get('SELECT left_at FROM members WHERE chat_id = ? AND user_id = ?', [c.id, viewer.id]);
+  const dist = lat != null && lng != null && c.lat != null && c.lng != null ? distanceKm(lat, lng, c.lat, c.lng) : null;
+  return {
+    id: c.id, name: c.intent || c.name, count: n, mine: c.created_by === viewer.id, joined: !!joined && !joined.left_at,
+    host: `${creator.name.split(' ')[0]}${n > 1 ? ` & ${n - 1} ${n - 1 === 1 ? 'pessoa' : 'pessoas'}` : ''}`,
+    creator: publicUser(creator), distanceKm: dist == null ? null : Math.round(dist * 10) / 10, expiresAt: c.expires_at,
+  };
+}
+api.get('/radar', wrap(async (req, res) => {
+  const lat = req.query.lat !== undefined ? Number(req.query.lat) : null;
+  const lng = req.query.lng !== undefined ? Number(req.query.lng) : null;
+  const rows = await db.all(
+    `SELECT c.* FROM chats c JOIN users u ON u.id = c.created_by
+     WHERE c.type = 'room' AND c.expires_at > ? AND (u.radar_visible = 1 OR c.created_by = ?)
+     ORDER BY c.created_at DESC LIMIT 60`, [now(), req.user.id]);
+  const out = [];
+  for (const c of rows) {
+    const r = await radarRoomOut(c, req.user, Number.isFinite(lat) ? lat : null, Number.isFinite(lng) ? lng : null);
+    if (r.distanceKm != null && r.distanceKm > 50 && !r.mine && !r.joined) continue;
+    out.push(r);
+  }
+  out.sort((a, b) => (b.mine - a.mine) || ((a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)));
+  res.json(out.slice(0, 24));
+}));
+api.post('/radar', wrap(async (req, res) => {
+  const intent = clean(req.body.intent, 40);
+  if (!intent) return res.status(400).json({ error: 'Escolha uma intenção.' });
+  const lat = Number.isFinite(Number(req.body.lat)) && req.body.lat !== null ? Number(req.body.lat) : null;
+  const lng = Number.isFinite(Number(req.body.lng)) && req.body.lng !== null ? Number(req.body.lng) : null;
+  let room = await db.get("SELECT * FROM chats WHERE type = 'room' AND created_by = ? AND expires_at > ?", [req.user.id, now()]);
+  if (room) {
+    await db.run('UPDATE chats SET intent = ?, name = ?, lat = ?, lng = ?, expires_at = ? WHERE id = ?', [intent, intent, lat, lng, now() + RADAR_TTL, room.id]);
+    if (room.intent !== intent) await insertMessage({ chatId: room.id, senderId: null, type: 'system', body: `${req.user.name} mudou a intenção para "${intent}"` });
+  } else {
+    const id = uid(9);
+    await db.run('INSERT INTO chats (id, type, name, intent, lat, lng, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [id, 'room', intent, intent, lat, lng, now() + RADAR_TTL, req.user.id, now()]);
+    await db.run('INSERT INTO members (chat_id, user_id, role, joined_at, saved) VALUES (?,?,?,?,1)', [id, req.user.id, 'admin', now()]);
+    await insertMessage({ chatId: id, senderId: null, type: 'system', body: `${req.user.name} abriu a rodinha "${intent}" no radar` });
+    room = { id };
+  }
+  await broadcastChat(room.id);
+  io.emit('radar:changed');
+  const c = await db.get('SELECT * FROM chats WHERE id = ?', [room.id]);
+  res.json(await radarRoomOut(c, req.user, lat, lng));
+}));
+api.delete('/radar', wrap(async (req, res) => {
+  await db.run("UPDATE chats SET expires_at = ? WHERE type = 'room' AND created_by = ? AND expires_at > ?", [now(), req.user.id, now()]);
+  io.emit('radar:changed');
+  res.json({ ok: true });
+}));
+api.post('/radar/:id/join', wrap(async (req, res) => {
+  const c = await db.get("SELECT * FROM chats WHERE id = ? AND type = 'room'", [req.params.id]);
+  if (!c || c.expires_at <= now()) return res.status(404).json({ error: 'Essa rodinha já encerrou.' });
+  const m = await db.get('SELECT * FROM members WHERE chat_id = ? AND user_id = ?', [c.id, req.user.id]);
+  if (!m || m.left_at) {
+    await db.run(`INSERT INTO members (chat_id, user_id, joined_at) VALUES (?,?,?)
+      ON CONFLICT (chat_id, user_id) DO UPDATE SET left_at = 0, joined_at = excluded.joined_at`, [c.id, req.user.id, now()]);
+    await insertMessage({ chatId: c.id, senderId: null, type: 'system', body: `${req.user.name} entrou na rodinha` });
+    await broadcastChat(c.id);
+    io.emit('radar:changed');
+  }
+  res.json(await chatOut(c, req.user));
 }));
 
 api.post('/media', express.raw({ type: () => true, limit: MAX_MEDIA }), wrap(async (req, res) => {
@@ -476,6 +571,15 @@ app.use((err, req, res, next) => {
 // ---------- tempo real ----------
 const calls = new Map(); // callId -> {id, chatId, caller, callee, kind, state, timer, startedAt, answeredAt}
 const userCall = new Map(); // userId -> callId
+
+async function sendReceipt(chatId, userId, read, deliv) {
+  const rows = await db.all('SELECT m.user_id, u.read_receipts FROM members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.left_at = 0', [chatId]);
+  const senderShares = rows.find(r => r.user_id === userId)?.read_receipts !== 0;
+  for (const r of rows) {
+    const show = r.user_id === userId || (senderShares && r.read_receipts !== 0);
+    toUser(r.user_id, 'receipt', { chatId, userId, lastRead: show ? read : 0, lastDelivered: deliv });
+  }
+}
 
 io.use(async (socket, next) => {
   try {
@@ -598,7 +702,7 @@ io.on('connection', async socket => {
     const deliv = Math.max(row.last_delivered, t);
     if (read === row.last_read && deliv === row.last_delivered) return;
     await db.run('UPDATE members SET last_read = ?, last_delivered = ? WHERE chat_id = ? AND user_id = ?', [read, deliv, chatId, me.id]);
-    for (const u of await activeMemberIds(chatId)) toUser(u, 'receipt', { chatId, userId: me.id, lastRead: read, lastDelivered: deliv });
+    await sendReceipt(chatId, me.id, read, deliv);
   });
 
   on('delivered:all', async () => {
@@ -609,7 +713,7 @@ io.on('connection', async socket => {
       const latest = await db.get('SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?', [r.chat_id]);
       if (!latest?.t || latest.t <= r.last_delivered) continue;
       await db.run('UPDATE members SET last_delivered = ? WHERE chat_id = ? AND user_id = ?', [t, r.chat_id, me.id]);
-      for (const u of await activeMemberIds(r.chat_id)) toUser(u, 'receipt', { chatId: r.chat_id, userId: me.id, lastRead: r.last_read, lastDelivered: t });
+      await sendReceipt(r.chat_id, me.id, r.last_read, t);
     }
   });
 

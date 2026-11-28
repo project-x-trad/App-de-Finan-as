@@ -35,6 +35,17 @@ CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT NO
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 `;
 
+// colunas acrescentadas depois da primeira versão (ignora se já existem)
+const MIGRATIONS = big => [
+  'ALTER TABLE users ADD COLUMN read_receipts INTEGER DEFAULT 1',
+  'ALTER TABLE users ADD COLUMN radar_visible INTEGER DEFAULT 1',
+  'ALTER TABLE chats ADD COLUMN intent TEXT',
+  'ALTER TABLE chats ADD COLUMN lat REAL',
+  'ALTER TABLE chats ADD COLUMN lng REAL',
+  `ALTER TABLE chats ADD COLUMN expires_at ${big}`,
+  'ALTER TABLE members ADD COLUMN saved INTEGER DEFAULT 0',
+];
+
 async function open() {
   if (process.env.DATABASE_URL) {
     const { Pool, types } = require('pg');
@@ -46,6 +57,7 @@ async function open() {
     });
     const conv = sql => { let i = 0; return sql.replace(/\?/g, () => '$' + ++i); };
     await pool.query(SCHEMA('BYTEA', 'BIGINT'));
+    for (const m of MIGRATIONS('BIGINT')) await pool.query(m.replace('ADD COLUMN', 'ADD COLUMN IF NOT EXISTS'));
     return {
       kind: 'postgres',
       all: async (sql, p = []) => (await pool.query(conv(sql), p)).rows,
@@ -59,6 +71,7 @@ async function open() {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA('BLOB', 'INTEGER'));
+  for (const m of MIGRATIONS('INTEGER')) { try { db.exec(m); } catch {} }
   const norm = p => p.map(v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
   const fix = r => {
     if (!r) return r;

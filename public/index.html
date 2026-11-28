@@ -2,11 +2,10 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-  <title>Hello</title>
-  <meta name="description" content="Hello — mensagens, chamadas de voz e vídeo. Grátis." />
-  <meta name="theme-color" content="#F2F4F8" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#06080D" media="(prefers-color-scheme: dark)" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Hello — Mensageiro</title>
+  <meta name="description" content="Hello — mensagens, chamadas de voz e vídeo e conexões por perto. Grátis." />
+  <meta name="theme-color" content="#F2F4F8" id="themeColorMeta" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -14,168 +13,447 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Hello" />
+  <script>
+    // aplica o tema antes de desenhar, para não piscar
+    (function () {
+      var t = null; try { t = localStorage.getItem('hello.theme'); } catch (e) {}
+      var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      if (dark) document.documentElement.classList.add('pre-dark');
+    })();
+  </script>
+  <link rel="stylesheet" href="/orbita.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="bg-mesh" aria-hidden="true"></div>
+  <script>if (document.documentElement.classList.contains('pre-dark')) document.body.classList.add('dark');</script>
+  <div class="ambient-canvas"></div>
+  <div class="apple-toast" id="appleToast"></div>
 
-  <!-- Entrada / cadastro -->
-  <section id="auth" class="auth hidden">
-    <div class="auth-card glass">
-      <img class="auth-logo" src="/icons/icon-192.png" alt="" />
-      <h1>Hello</h1>
-      <p class="muted">Mensagens, chamadas de voz e de vídeo. Grátis, em qualquer aparelho.</p>
-      <div class="seg" role="tablist">
-        <button class="seg-btn active" data-mode="login" role="tab">Entrar</button>
-        <button class="seg-btn" data-mode="register" role="tab">Criar conta</button>
+  <!-- Bolinha da foto que acompanha o dedo ao arrastar um contato sobre outro -->
+  <div class="drag-avatar-ghost" id="dragAvatarGhost"><div id="dragGhostInner"></div></div>
+
+  <!-- ENTRADA / CADASTRO -->
+  <section class="auth-view" id="authView" hidden>
+    <div class="auth-inner">
+      <div class="brand-mark auth-brand">
+        <span class="brand-orbit-dot"></span>
+        <span>Hello</span>
+      </div>
+      <p class="auth-tag">Mensagens, chamadas de voz e vídeo e conexões por perto. Grátis.</p>
+      <div class="sub-segmented auth-seg">
+        <button class="sub-seg-btn active" data-mode="login" type="button">Entrar</button>
+        <button class="sub-seg-btn" data-mode="register" type="button">Criar conta</button>
       </div>
       <form id="authForm" autocomplete="on">
-        <label class="field reg-only hidden"><span>Seu nome</span><input name="name" maxlength="40" autocomplete="name" placeholder="Ex.: Maria Silva" /></label>
-        <label class="field"><span>Usuário</span><input name="username" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ex.: maria.silva" required /></label>
-        <label class="field"><span>Senha</span><input name="password" type="password" minlength="6" autocomplete="current-password" placeholder="mínimo 6 caracteres" required /></label>
-        <p class="form-error" id="authError" role="alert"></p>
-        <button class="btn primary block" type="submit" id="authSubmit">Entrar</button>
+        <input class="sheet-input reg-only" name="name" maxlength="40" autocomplete="name" placeholder="Seu nome" hidden />
+        <input class="sheet-input" name="username" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Usuário (ex: sofia.mendes)" required />
+        <input class="sheet-input" name="password" type="password" minlength="6" autocomplete="current-password" placeholder="Senha (mínimo 6 caracteres)" required />
+        <p class="auth-error" id="authError" role="alert"></p>
+        <button class="apple-primary-btn" type="submit" id="authSubmit">Entrar</button>
       </form>
-      <button class="btn ghost block install-btn hidden" data-action="install">⬇︎ Instalar o app Hello</button>
+      <button class="auth-install install-btn" data-action="install" hidden>Instalar o app Hello</button>
     </div>
   </section>
 
-  <!-- App -->
-  <div id="app" class="layout hidden">
-    <aside class="sidebar" id="sidebar">
-      <div class="conn-banner hidden" id="connBanner">Conectando…</div>
-
-      <!-- Conversas -->
-      <section class="tab-page active" data-page="chats">
-        <header class="top-bar">
-          <h2>Conversas</h2>
-          <div class="top-actions">
-            <button class="icon-btn" data-action="new-group" title="Novo grupo" aria-label="Novo grupo"><svg viewBox="0 0 24 24"><path d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 2c-2.7 0-8 1.3-8 4v2h10v-2c0-1 .4-1.9 1.1-2.6C10 13.5 8.8 13 8 13Zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4Z"/></svg></button>
-            <button class="icon-btn accent" data-action="new-chat" title="Nova conversa" aria-label="Nova conversa"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25Zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>
-          </div>
-        </header>
-        <div class="search-wrap">
-          <input type="search" id="chatSearch" class="search" placeholder="Pesquisar" autocomplete="off" />
-        </div>
-        <div class="chips" id="chatFilters">
-          <button class="chip active" data-filter="all">Tudo</button>
-          <button class="chip" data-filter="unread">Não lidas</button>
-          <button class="chip" data-filter="groups">Grupos</button>
-        </div>
-        <div class="list" id="chatList"></div>
-        <div class="install-hint hidden" id="installHint">
-          <span>Instale o Hello no seu aparelho</span>
-          <button class="btn small primary" data-action="install">Instalar</button>
-          <button class="icon-btn tiny" data-action="dismiss-install" aria-label="Fechar">✕</button>
-        </div>
-      </section>
-
-      <!-- Chamadas -->
-      <section class="tab-page" data-page="calls">
-        <header class="top-bar"><h2>Chamadas</h2></header>
-        <div class="list" id="callList"></div>
-      </section>
-
-      <!-- Ajustes -->
-      <section class="tab-page" data-page="settings">
-        <header class="top-bar"><h2>Ajustes</h2></header>
-        <div class="settings" id="settings"></div>
-      </section>
-
-      <nav class="tab-bar glass">
-        <button class="tab active" data-tab="chats"><svg viewBox="0 0 24 24"><path d="M12 3C6.5 3 2 6.9 2 11.7c0 2.5 1.2 4.7 3.2 6.3L4.5 21.5l4-1.9c1.1.3 2.3.5 3.5.5 5.5 0 10-3.9 10-8.7S17.5 3 12 3Z"/></svg><span>Conversas</span><b class="badge hidden" id="tabBadge"></b></button>
-        <button class="tab" data-tab="calls"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg><span>Chamadas</span><b class="badge hidden" id="callBadge"></b></button>
-        <button class="tab" data-tab="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg><span>Ajustes</span></button>
-      </nav>
-    </aside>
-
-    <main class="chat-pane" id="chatPane">
-      <div class="empty-pane" id="emptyPane">
-        <img src="/icons/icon-192.png" alt="" />
-        <h3>Hello para computador</h3>
-        <p class="muted">Selecione uma conversa ou inicie uma nova. Suas mensagens sincronizam em todos os aparelhos.</p>
+  <div class="app-shell" id="appShell" hidden>
+    <!-- Barra superior de vidro (Mensagens & Conexões) -->
+    <header class="top-glass-bar">
+      <div class="brand-mark">
+        <span class="brand-orbit-dot"></span>
+        <span>Hello</span>
       </div>
-      <div class="thread hidden" id="thread">
-        <header class="thread-head glass">
-          <button class="icon-btn back" data-action="close-chat" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg></button>
-          <button class="thread-who" data-action="chat-info">
-            <span class="avatar sm" id="threadAvatar"></span>
-            <span class="who-text"><strong id="threadName"></strong><small id="threadStatus"></small></span>
-          </button>
-          <button class="icon-btn" data-action="call-video" id="btnVideoCall" title="Chamada de vídeo" aria-label="Chamada de vídeo"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg></button>
-          <button class="icon-btn" data-action="call-audio" id="btnAudioCall" title="Chamada de voz" aria-label="Chamada de voz"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg></button>
-        </header>
-        <div class="messages" id="messages"></div>
-        <button class="scroll-down hidden" id="scrollDown" aria-label="Ir para o fim"><svg viewBox="0 0 24 24"><path d="M12 16.6 4.6 9.2 6 7.8l6 6 6-6 1.4 1.4z"/></svg><b class="badge hidden" id="scrollBadge"></b></button>
-        <div class="reply-bar hidden" id="replyBar">
-          <div class="reply-quote"><strong id="replyName"></strong><span id="replyText"></span></div>
-          <button class="icon-btn tiny" data-action="cancel-reply" aria-label="Cancelar">✕</button>
-        </div>
-        <div class="left-note hidden" id="leftNote">Você não participa mais deste grupo.</div>
-        <footer class="composer glass" id="composer">
-          <button class="icon-btn" data-action="attach" aria-label="Anexar"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
-          <div class="input-wrap">
-            <textarea id="msgInput" rows="1" placeholder="Mensagem" maxlength="8000" enterkeyhint="send"></textarea>
-            <button class="icon-btn tiny emoji-btn" data-action="emoji" aria-label="Emojis">☺</button>
-          </div>
-          <button class="icon-btn" data-action="camera" id="btnCamera" aria-label="Câmera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9Zm3 4.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg></button>
-          <button class="send-btn" id="sendBtn" aria-label="Gravar áudio"><svg class="ic-mic" viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2Z"/></svg><svg class="ic-send" viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg></button>
-        </footer>
-        <footer class="recorder glass hidden" id="recorder">
-          <button class="icon-btn danger" data-action="rec-cancel" aria-label="Descartar"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg></button>
-          <span class="rec-dot"></span><span id="recTime">0:00</span>
-          <canvas id="recWave" width="240" height="32"></canvas>
-          <button class="send-btn on" data-action="rec-send" aria-label="Enviar áudio"><svg viewBox="0 0 24 24"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg></button>
-        </footer>
+
+      <div class="top-segmented" role="tablist">
+        <div class="top-seg-indicator" id="topSegIndicator"></div>
+        <button class="top-seg-btn active" id="tabMensagens" data-view="mensagens">Mensagens<b class="seg-dot" id="msgDot" hidden></b></button>
+        <button class="top-seg-btn" id="tabConexoes" data-view="conexoes">Conexões</button>
       </div>
+
+      <button class="theme-icon-btn" id="themeToggleBtn" data-action="toggle-theme" aria-label="Alternar tema">
+        <svg id="themeIconSvg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </header>
+    <div class="conn-banner" id="connBanner" hidden>Conectando…</div>
+
+    <!-- VIEW 1: MENSAGENS -->
+    <main class="view-page active" id="viewMensagens">
+      <div class="user-hero-header" data-action="open-profile">
+        <div class="user-hero-left">
+          <div class="user-hero-avatar-wrap" id="heroUserAvatar"></div>
+          <div class="user-hero-meta">
+            <h1 id="heroUserName"></h1>
+            <p id="heroUserHandle"></p>
+          </div>
+        </div>
+        <div class="user-hero-chevron">
+          <span>Perfil</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </div>
+      </div>
+
+      <div class="chat-filter-row">
+        <div class="sub-segmented">
+          <button class="sub-seg-btn active" data-filter="chats">Conversas</button>
+          <button class="sub-seg-btn" data-filter="groups">Grupos</button>
+          <button class="sub-seg-btn" data-filter="calls">Chamadas<b class="seg-dot" id="callDot" hidden></b></button>
+        </div>
+        <span class="drag-hint-pill" id="dragHint">Arraste a bolinha da foto sobre outro contato para criar grupo</span>
+      </div>
+
+      <div class="chat-list" id="chatListContainer"></div>
     </main>
+
+    <!-- VIEW 2: CONEXÕES (Radar orbital de intenções) -->
+    <section class="view-page" id="viewConexoes">
+      <div class="radar-header">
+        <div>
+          <h2>Conexões</h2>
+          <p style="font-size: 13px; color: var(--text-secondary); margin-top: 2px;" id="radarSubtitle">Pessoas e rodinhas próximas em tempo real</p>
+        </div>
+        <div class="radar-live-pill">
+          <span class="pulse-dot"></span>
+          <span id="radarLiveCount">0 ativas agora</span>
+        </div>
+      </div>
+
+      <div class="orbital-stage" id="orbitalStage">
+        <div class="orbit-ring r1"></div>
+        <div class="orbit-ring r2"></div>
+        <div class="orbit-ring r3"></div>
+
+        <div class="radar-center-node" data-action="open-intent">
+          <div class="center-plus-orb" id="centerRadarOrb">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </div>
+          <span class="center-node-label" id="centerRadarLabel">Definir intenção</span>
+        </div>
+
+        <div id="radarNodesLayer"></div>
+      </div>
+      <p class="radar-foot" id="radarFoot"></p>
+    </section>
+
+    <!-- Busca flutuante de vidro (canto inferior direito) + nova conversa -->
+    <div class="floating-search-container" id="floatingSearchContainer">
+      <button class="frosted-search-pill compose-pill" data-action="new-chat" aria-label="Nova conversa" id="composePill">
+        <span class="search-glass-trigger">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+        </span>
+      </button>
+      <div class="frosted-search-pill" id="frostedSearchPill">
+        <button class="search-glass-trigger" data-action="toggle-search" aria-label="Pesquisar">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </button>
+        <input type="text" class="search-glass-input" id="searchInput" placeholder="Buscar pessoa ou intenção..." autocomplete="off" autocapitalize="none" />
+        <button class="search-clear-btn" data-action="clear-search">✕</button>
+      </div>
+    </div>
   </div>
 
-  <!-- Camadas -->
-  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
-  <div class="sheet glass hidden" id="sheet" role="dialog" aria-modal="true"></div>
-  <div class="ctx hidden" id="ctx"></div>
-  <div class="lightbox hidden" id="lightbox"></div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <!-- CONVERSA EM TELA CHEIA -->
+  <div class="thread-view" id="threadView">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="close-thread">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Voltar</span>
+      </button>
+
+      <button class="thread-center-identity" data-action="chat-info">
+        <div class="thread-center-avatar" id="threadAvatar"></div>
+        <div class="thread-center-title" id="threadTitle">Nome</div>
+        <div class="thread-center-sub" id="threadSubtitle">Online agora</div>
+      </button>
+
+      <div class="thread-actions">
+        <button class="save-group-pill" id="saveRadarGroupBtn" data-action="save-room" hidden>Salvar Grupo</button>
+        <button class="thread-icon-btn" id="btnVideoCall" data-action="call-video" aria-label="Chamada de vídeo">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="3"></rect></svg>
+        </button>
+        <button class="thread-icon-btn" id="btnAudioCall" data-action="call-audio" aria-label="Chamada de voz">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="messages-stream" id="messagesStream"></div>
+    <button class="scroll-down-orb" id="scrollDown" data-action="scroll-bottom" hidden aria-label="Ir para o fim">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      <b id="scrollBadge" hidden></b>
+    </button>
+
+    <div class="reply-glass-bar" id="replyBar" hidden>
+      <div class="reply-quote"><strong id="replyName"></strong><span id="replyText"></span></div>
+      <button class="search-clear-btn" style="display:flex" data-action="cancel-reply" aria-label="Cancelar">✕</button>
+    </div>
+    <div class="left-note" id="leftNote" hidden>Você não participa mais desta conversa.</div>
+
+    <form class="composer-glass-bar" id="composer">
+      <button type="button" class="composer-round" data-action="attach" aria-label="Anexar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+      </button>
+      <div class="composer-input-pill">
+        <textarea id="threadInput" rows="1" placeholder="Mensagem..." maxlength="8000" enterkeyhint="send"></textarea>
+        <button type="button" class="composer-inline-btn" data-action="camera" id="btnCamera" aria-label="Câmera">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+        </button>
+        <button type="submit" class="send-arrow-btn" id="sendBtn" aria-label="Gravar áudio">
+          <svg class="ic-send" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+          <svg class="ic-mic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>
+        </button>
+      </div>
+    </form>
+
+    <div class="composer-glass-bar" id="recorder" hidden>
+      <button type="button" class="composer-round danger" data-action="rec-cancel" aria-label="Descartar áudio">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>
+      </button>
+      <div class="composer-input-pill rec-pill">
+        <span class="rec-dot"></span><span id="recTime">0:00</span>
+        <canvas id="recWave" width="240" height="28"></canvas>
+        <button type="button" class="send-arrow-btn" data-action="rec-send" aria-label="Enviar áudio">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERFIL (estilo Ajustes do iOS) -->
+  <div class="profile-subpage" id="profileRootView">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="close-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Hello</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Perfil</span>
+      <span style="width: 64px;"></span>
+    </div>
+
+    <div class="profile-hero-center">
+      <button class="profile-large-ring" id="profileRing" data-action="change-photo" aria-label="Trocar foto"></button>
+      <span class="photo-hint">Toque na foto para trocar</span>
+      <h2 id="profileDisplayName" style="font-size: 22px; font-weight: 700; letter-spacing: -0.02em;"></h2>
+      <p id="profileDisplayBio" style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;"></p>
+    </div>
+
+    <div class="ios-settings-group">
+      <div class="ios-settings-row" data-sub="subEditProfile">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #007AFF;">👤</span><span>Meu Perfil & Bio</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+      <div class="ios-settings-row" data-sub="subSecurity">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #34C759;">🛡️</span><span>Senha & Segurança</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+      <div class="ios-settings-row" data-sub="subAppearance">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #5856D6;">✨</span><span>Aparência & Transparência</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+    </div>
+
+    <div class="ios-settings-group">
+      <div class="ios-settings-row" data-sub="subPrivacy">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #FF9500;">🔒</span><span>Privacidade & Radar</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+      <div class="ios-settings-row" data-action="toggle-notif">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #FF3B30;">🔔</span><span class="row-stack">Notificações<small id="notifState"></small></span></div>
+        <button class="ios-switch" id="notifSwitch" tabindex="-1"></button>
+      </div>
+      <div class="ios-settings-row" data-sub="subCloud">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #32ADE6;">☁️</span><span>Armazenamento em Nuvem</span></div>
+        <span style="color: var(--text-secondary); font-size: 13px;" id="cloudUsage">… ›</span>
+      </div>
+    </div>
+
+    <div class="ios-settings-group">
+      <div class="ios-settings-row" data-action="share-invite">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #AF52DE;">💌</span><span>Convidar amigos</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+      <div class="ios-settings-row install-btn" data-action="install" hidden>
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #0A84FF;">⬇︎</span><span>Instalar o app neste aparelho</span></div>
+        <span style="color: var(--text-tertiary);">›</span>
+      </div>
+      <div class="ios-settings-row" data-action="logout">
+        <div class="settings-row-left"><span class="settings-icon-badge" style="background: #8E8E93;">↩︎</span><span style="color: #FF3B30;">Sair da conta</span></div>
+        <span></span>
+      </div>
+    </div>
+    <p class="version-note">Hello · v2.0</p>
+  </div>
+
+  <!-- PERFIL: EDITAR -->
+  <div class="profile-subpage" id="subEditProfile">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="back-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Perfil</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Meu Perfil</span>
+      <button class="apple-back-btn" style="font-weight: 600;" data-action="save-profile">Salvar</button>
+    </div>
+    <div style="padding: 20px 18px;">
+      <label class="field-label">NOME DE EXIBIÇÃO</label>
+      <input class="sheet-input" id="inputEditName" maxlength="40" />
+      <label class="field-label">BIO CURTA</label>
+      <input class="sheet-input" id="inputEditBio" maxlength="140" />
+      <label class="field-label">USUÁRIO</label>
+      <input class="sheet-input" id="inputUsername" disabled />
+    </div>
+  </div>
+
+  <!-- PERFIL: SEGURANÇA -->
+  <div class="profile-subpage" id="subSecurity">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="back-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Perfil</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Segurança</span>
+      <span style="width: 64px;"></span>
+    </div>
+    <div style="padding: 20px 18px; text-align: center;">
+      <div class="faceid-scanner verified" id="secRing"></div>
+      <h3 style="font-size: 18px; font-weight: 700; margin-top: 8px;">Conta protegida</h3>
+      <p style="font-size: 13.5px; color: var(--text-secondary); margin: 6px 0 18px;">Sua senha é guardada criptografada. As chamadas de voz e vídeo são criptografadas de ponta a ponta entre os aparelhos.</p>
+      <input class="sheet-input" type="password" id="newPass" minlength="6" placeholder="Nova senha (mínimo 6)" autocomplete="new-password" />
+      <button class="apple-primary-btn" data-action="change-pass">Alterar senha</button>
+      <button class="apple-secondary-btn" data-action="logout-others">Sair de todos os outros aparelhos</button>
+    </div>
+  </div>
+
+  <!-- PERFIL: APARÊNCIA -->
+  <div class="profile-subpage" id="subAppearance">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="back-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Perfil</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Aparência</span>
+      <span style="width: 64px;"></span>
+    </div>
+    <div class="ios-settings-group" style="margin-top: 18px;">
+      <div class="ios-settings-row" data-action="toggle-theme">
+        <span style="font-size: 15.5px; font-weight: 500;">Modo Escuro OLED</span>
+        <button class="ios-switch" id="appearanceDarkSwitch" tabindex="-1"></button>
+      </div>
+      <div class="ios-settings-row" data-action="theme-system">
+        <span style="font-size: 15.5px; font-weight: 500;">Seguir o tema do aparelho</span>
+        <button class="ios-switch" id="appearanceSystemSwitch" tabindex="-1"></button>
+      </div>
+      <div class="ios-settings-row" data-action="toggle-sounds">
+        <span style="font-size: 15.5px; font-weight: 500;">Sons no app</span>
+        <button class="ios-switch" id="soundSwitch" tabindex="-1"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERFIL: PRIVACIDADE -->
+  <div class="profile-subpage" id="subPrivacy">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="back-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Perfil</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Privacidade</span>
+      <span style="width: 64px;"></span>
+    </div>
+    <div class="ios-settings-group" style="margin-top: 18px;">
+      <div class="ios-settings-row" data-action="toggle-radar-visible">
+        <span style="font-size: 15px;">Aparecer no Radar Conexões</span>
+        <button class="ios-switch" id="radarVisibleSwitch" tabindex="-1"></button>
+      </div>
+      <div class="ios-settings-row" data-action="toggle-receipts">
+        <span style="font-size: 15px;">Confirmação de Leitura</span>
+        <button class="ios-switch" id="receiptsSwitch" tabindex="-1"></button>
+      </div>
+    </div>
+    <p class="settings-foot">Sem confirmação de leitura, ninguém vê quando você leu, e você também não vê quando os outros leram. Em grupos e rodinhas do radar vale o mesmo.</p>
+  </div>
+
+  <!-- PERFIL: NUVEM -->
+  <div class="profile-subpage" id="subCloud">
+    <div class="thread-top-bar">
+      <button class="apple-back-btn" data-action="back-profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>Perfil</span>
+      </button>
+      <span style="font-size: 16px; font-weight: 700;">Nuvem Hello</span>
+      <span style="width: 64px;"></span>
+    </div>
+    <div style="padding: 20px 18px;">
+      <div class="ios-settings-group" style="margin: 0; padding: 18px;">
+        <div style="font-size: 14px; font-weight: 600;">Histórico Sincronizado em Tempo Real</div>
+        <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;" id="cloudDetail">Calculando…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOLHA (bottom sheet) genérica -->
+  <div class="sheet-backdrop" id="sheetBackdrop">
+    <div class="apple-bottom-sheet" id="sheet"></div>
+  </div>
+
+  <div class="lightbox" id="lightbox" hidden></div>
   <input type="file" id="fileMedia" accept="image/*,video/*" multiple hidden />
   <input type="file" id="fileDoc" multiple hidden />
   <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden />
   <input type="file" id="fileAvatar" accept="image/*" hidden />
 
-  <!-- Chamada recebida -->
-  <div class="incoming hidden" id="incoming">
-    <div class="incoming-card glass">
-      <span class="avatar xl" id="inAvatar"></span>
-      <strong id="inName"></strong>
-      <small id="inKind"></small>
+  <!-- CHAMADA RECEBIDA -->
+  <div class="sheet-backdrop incoming-backdrop" id="incoming">
+    <div class="apple-bottom-sheet incoming-sheet">
+      <div class="sheet-grabber"></div>
+      <div class="incoming-ring" id="inAvatar"></div>
+      <h3 id="inName"></h3>
+      <p id="inKind"></p>
       <div class="call-row">
-        <button class="round red" data-action="call-reject" aria-label="Recusar"><svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.1.25-4.5.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.6 1.8a1 1 0 0 1-1.4 0L.3 13a1 1 0 0 1 0-1.4C3.4 8.7 7.5 7 12 7s8.6 1.7 11.7 4.6a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 0 1-1.4 0c-.8-.7-1.6-1.3-2.6-1.8a1 1 0 0 1-.6-.9V9.7C15.1 9.25 13.6 9 12 9Z"/></svg></button>
-        <button class="round green" data-action="call-accept" aria-label="Atender"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg></button>
+        <button class="call-orb red" data-action="call-reject" aria-label="Recusar">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.1.25-4.5.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.6 1.8a1 1 0 0 1-1.4 0L.3 13a1 1 0 0 1 0-1.4C3.4 8.7 7.5 7 12 7s8.6 1.7 11.7 4.6a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 0 1-1.4 0c-.8-.7-1.6-1.3-2.6-1.8a1 1 0 0 1-.6-.9V9.7C15.1 9.25 13.6 9 12 9Z"/></svg>
+        </button>
+        <button class="call-orb green" data-action="call-accept" aria-label="Atender">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8Z"/></svg>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Tela de chamada -->
-  <div class="call-screen hidden" id="callScreen">
+  <!-- TELA DE CHAMADA -->
+  <div class="call-screen" id="callScreen" hidden>
+    <div class="ambient-canvas call-ambient"></div>
     <video id="remoteVideo" autoplay playsinline></video>
     <audio id="remoteAudio" autoplay></audio>
-    <div class="call-info" id="callInfo">
-      <span class="avatar xl" id="callAvatar"></span>
+    <div class="call-info">
+      <div class="profile-large-ring call-ring" id="callAvatar"></div>
       <strong id="callName"></strong>
       <small id="callStatus">Chamando…</small>
     </div>
     <div class="remote-flags" id="remoteFlags"></div>
-    <video id="localVideo" autoplay playsinline muted class="hidden"></video>
-    <button class="icon-btn call-min" data-action="call-minimize" aria-label="Minimizar"><svg viewBox="0 0 24 24"><path d="M12 16.6 4.6 9.2 6 7.8l6 6 6-6 1.4 1.4z"/></svg></button>
-    <div class="call-controls glass">
-      <button class="round dim" data-action="call-flip" id="btnFlip" aria-label="Trocar câmera"><svg viewBox="0 0 24 24"><path d="M20 5h-3.2L15 3H9L7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm-8 12.5a5 5 0 0 1-4.9-4H5l3-3 3 3H9.2a3 3 0 0 0 5.6 1l1.5 1.3A5 5 0 0 1 12 17.5Zm4-5-3-3h1.8a3 3 0 0 0-5.6-1L7.7 7.2A5 5 0 0 1 16.9 9.5H19l-3 3Z"/></svg></button>
-      <button class="round dim" data-action="call-camera" id="btnCam" aria-label="Câmera"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg></button>
-      <button class="round dim" data-action="call-mute" id="btnMute" aria-label="Microfone"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9h-2Z"/></svg></button>
-      <button class="round dim" data-action="call-speaker" id="btnSpeaker" aria-label="Alto-falante"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg></button>
-      <button class="round red" data-action="call-hangup" aria-label="Desligar"><svg viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.1.25-4.5.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.6 1.8a1 1 0 0 1-1.4 0L.3 13a1 1 0 0 1 0-1.4C3.4 8.7 7.5 7 12 7s8.6 1.7 11.7 4.6a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 0 1-1.4 0c-.8-.7-1.6-1.3-2.6-1.8a1 1 0 0 1-.6-.9V9.7C15.1 9.25 13.6 9 12 9Z"/></svg></button>
+    <video id="localVideo" autoplay playsinline muted hidden></video>
+    <button class="theme-icon-btn call-min" data-action="call-minimize" aria-label="Minimizar">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+    </button>
+    <div class="call-controls">
+      <button class="call-orb glass" data-action="call-flip" id="btnFlip" aria-label="Trocar câmera">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><polyline points="23 20 23 14 17 14"></polyline><path d="M20.5 9A9 9 0 0 0 5.6 5.6L1 10m22 4-4.6 4.4A9 9 0 0 1 3.5 15"></path></svg>
+      </button>
+      <button class="call-orb glass" data-action="call-camera" id="btnCam" aria-label="Câmera">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="3"></rect></svg>
+      </button>
+      <button class="call-orb glass" data-action="call-mute" id="btnMute" aria-label="Microfone">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>
+      </button>
+      <button class="call-orb glass" data-action="call-speaker" id="btnSpeaker" aria-label="Saída de áudio">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"></path></svg>
+      </button>
+      <button class="call-orb red" data-action="call-hangup" aria-label="Desligar">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.1.25-4.5.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.6 1.8a1 1 0 0 1-1.4 0L.3 13a1 1 0 0 1 0-1.4C3.4 8.7 7.5 7 12 7s8.6 1.7 11.7 4.6a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 0 1-1.4 0c-.8-.7-1.6-1.3-2.6-1.8a1 1 0 0 1-.6-.9V9.7C15.1 9.25 13.6 9 12 9Z"/></svg>
+      </button>
     </div>
   </div>
-  <button class="call-pill hidden" id="callPill" data-action="call-restore">● Chamada em andamento — toque para voltar <span id="callPillTime"></span></button>
+  <button class="call-pill" id="callPill" data-action="call-restore" hidden>● Chamada em andamento · toque para voltar <span id="callPillTime"></span></button>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/app.js"></script>
