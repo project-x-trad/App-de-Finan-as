@@ -14,6 +14,8 @@ Mensageiro com chamadas de voz e de vídeo, no estilo do WhatsApp. Funciona no n
 | Contatos | Busca por nome ou @usuário, link de convite (`/?add=usuario`) que abre a conversa direto |
 | Conversas | Mensagens em tempo real, ✓ enviado, ✓✓ entregue, ✓✓ azul lido, "digitando…" e "gravando áudio…", online/visto por último, não lidas com contador, fixar, silenciar, limpar conversa, busca, filtros (Tudo/Não lidas/Grupos), rascunho salvo por conversa |
 | Mensagens | Texto com links clicáveis e emoji grande, **fotos** (comprimidas automaticamente), **vídeos**, **documentos** (até 16 MB), **mensagem de voz** com onda sonora, foto pela câmera, responder (citação clicável), reagir (❤️👍😂😮😢🙏), editar (até 15 min), apagar para todos, copiar, baixar, compartilhar, colar imagem, arrastar e soltar arquivos |
+| Emojis e figurinhas | Painel igual ao do WhatsApp dentro da conversa: 1.870 emojis com categorias, busca em português (até "joinha", "kkk", "amém"), recentes e tom de pele (segure o emoji); emojis do Google iguais em Android e PC (no iPhone ficam os da Apple). Figurinhas: 99 emojis animados grandes, "Criar figurinha com foto", salvar figurinha recebida e remover (segure) |
+| Chamar atenção | Como no antigo Messenger: 📳 faz a tela da outra pessoa tremer, vibrar e tocar um som (limite de 1 a cada 10 s) |
 | Grupos | Criar com foto e nome, adicionar/remover participantes, tornar admin, renomear, trocar foto, sair do grupo, mensagens de sistema ("Fulano adicionou…") |
 | Chamadas | **Voz e vídeo 1 a 1** (WebRTC, ponto a ponto), tela de chamada recebida com toque e vibração, aceitar/recusar, silenciar microfone, ligar/desligar câmera durante a chamada (inclusive transformar voz em vídeo), trocar câmera frontal/traseira, trocar saída de áudio, minimizar a chamada, cronômetro, reconexão automática, "ocupado", chamada perdida, histórico de chamadas com retorno, registro da chamada dentro da conversa |
 | Notificações | Push de mensagens, chamadas e chamadas perdidas mesmo com o app fechado (Web Push com chaves VAPID geradas sozinhas), contador no ícone do app, sons |
@@ -79,3 +81,9 @@ public/sw.js     service worker (instalação, cache, notificações)
 public/manifest.webmanifest, icons/     dados do app instalável
 render.yaml, Dockerfile                 publicação
 ```
+
+## Créditos de recursos gratuitos
+
+- Emojis: fonte **Noto Color Emoji** (Google, SIL Open Font License 1.1).
+- Figurinhas animadas: **Noto Animated Emoji** (Google, CC BY 4.0).
+- Nomes e palavras-chave dos emojis em português: **emojibase-data** (MIT).
