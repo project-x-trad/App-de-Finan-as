@@ -210,7 +210,8 @@ function msgPreview(m, chat) {
   if (!m) return '';
   if (m.deleted) return '🚫 Mensagem apagada';
   if (m.type === 'system') return m.body;
-  let p = { text: m.body, image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Mensagem de voz', file: '📄 ' + (m.mediaName || 'Documento') }[m.type] || '';
+  if (m.type === 'nudge') return '📳 ' + (m.senderId === S.me.id ? 'Você chamou a atenção' : (chat ? memberName(chat, m.senderId).split(' ')[0] : 'Alguém') + ' chamou sua atenção!');
+  let p = { text: m.body, image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Mensagem de voz', file: '📄 ' + (m.mediaName || 'Documento'), sticker: '💟 Figurinha' }[m.type] || '';
   if (m.type === 'call') { const b = safeJSON(m.body); p = (b.kind === 'video' ? '🎥 ' : '📞 ') + callLabel(b.status, m.senderId === S.me.id, b.kind); }
   if ((m.type === 'image' || m.type === 'video') && m.body) p += ' ' + m.body;
   if (chat && isGroupish(chat) && m.senderId && m.type !== 'call') p = (m.senderId === S.me.id ? 'Você' : memberName(chat, m.senderId).split(' ')[0]) + ': ' + p;
@@ -508,8 +509,9 @@ function renderRadarNodes() {
   const others = S.radar.filter(r => !r.mine && (!q || r.name.toLowerCase().includes(q) || r.creator.name.toLowerCase().includes(q)));
   $('#radarLiveCount').textContent = `${S.radar.length} ${S.radar.length === 1 ? 'ativa' : 'ativas'} agora`;
   const orb = $('#centerRadarOrb');
+  $('#radarCreateBtn').textContent = mine ? '✏️ Editar minha rodinha' : '＋ Criar rodinha';
   if (mine) { orb.innerHTML = avatarInner(S.me); $('#centerRadarLabel').textContent = mine.name; }
-  else { orb.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>'; $('#centerRadarLabel').textContent = 'Definir intenção'; }
+  else { orb.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>'; $('#centerRadarLabel').textContent = 'Criar rodinha'; }
   layer.innerHTML = others.slice(0, RADAR_SPOTS.length).map((room, idx) => {
     const [x, y] = RADAR_SPOTS[idx];
     return `<div class="orbit-node${room.joined ? ' joined' : ''}" style="left:${x}%;top:${y}%;animation-delay:${idx * 0.45}s" data-room="${esc(room.id)}">
@@ -517,7 +519,7 @@ function renderRadarNodes() {
       <span class="orbit-intent-tag">${esc(room.name)}</span>
       <span class="orbit-dist">${esc(room.creator.name.split(' ')[0])}${room.distanceKm != null ? ' · ' + (room.distanceKm < 1 ? Math.round(room.distanceKm * 1000) + ' m' : String(room.distanceKm).replace('.', ',') + ' km') : ''}</span>
     </div>`;
-  }).join('') + (!others.length ? `<div class="radar-empty">${q ? 'Nenhuma rodinha com esse nome.' : 'Ninguém no radar agora. Toque no + e seja o primeiro a abrir uma rodinha.'}</div>` : '');
+  }).join('') + (!others.length ? `<div class="radar-empty">${q ? 'Nenhuma rodinha com esse nome.' : 'Ninguém no radar agora. Toque em “Criar rodinha” e seja o primeiro.'}</div>` : '');
   $('#radarFoot').innerHTML = S.geo
     ? '📍 Mostrando rodinhas num raio de 50 km de você.'
     : 'Mostrando rodinhas de todos os lugares. <button data-action="radar-geo">Usar minha localização</button> para ver só quem está perto.';
@@ -578,7 +580,7 @@ function popLayerUI() { if (history.state?.layer) { S.skipPop = true; history.ba
 async function openThread(chatId, { push = true } = {}) {
   const chat = S.chats.get(chatId);
   if (!chat) return;
-  if (S.current && S.current !== chatId) { sendTyping(false); stopRecording(false); }
+  if (S.current && S.current !== chatId) { sendTyping(false); stopRecording(false); closeEmojiPanel(); }
   const wasOpen = $('#threadView').classList.contains('active');
   S.current = chatId;
   S.replyTo = null; S.editing = null; updateReplyBar();
@@ -603,7 +605,7 @@ async function openThread(chatId, { push = true } = {}) {
   if (matchMedia('(pointer: fine)').matches) input.focus();
 }
 function closeThreadView() {
-  stopRecording(false); sendTyping(false);
+  stopRecording(false); sendTyping(false); closeEmojiPanel();
   $('#threadView').classList.remove('active');
   document.body.classList.remove('in-thread');
   S.current = null;
@@ -648,6 +650,7 @@ function bubbleContent(m, chat, out) {
   if (m.deleted) return inner + `<span class="msg-text deleted-text">🚫 ${out ? 'Você apagou esta mensagem' : 'Esta mensagem foi apagada'}</span>`;
   const src = m.localUrl || (m.mediaId && mediaUrl(m.mediaId));
   switch (m.type) {
+    case 'sticker': inner += `<img class="msg-sticker" src="${esc(stickerSrc(m))}" alt="Figurinha" loading="lazy" />`; return inner;
     case 'image': inner += `<img class="msg-img" src="${esc(src)}" alt="Foto" loading="lazy" data-view="${esc(src)}" data-kind="image" />`; break;
     case 'video': inner += `<video class="msg-video" src="${esc(src)}" controls playsinline preload="metadata"></video>`; break;
     case 'audio': inner += `<div class="voice-note" data-src="${esc(src)}" data-dur="${m.duration || 0}"><button class="voice-play" aria-label="Tocar">${SVG.play}</button><div class="voice-track"><i class="voice-fill"></i></div><small>${fmtDur(m.duration)}</small></div>`; break;
@@ -669,19 +672,22 @@ function bubbleContent(m, chat, out) {
   return inner;
 }
 
+function stickerSrc(m) { return m.mediaId ? mediaUrl(m.mediaId) : m.localUrl || (/^noto:/.test(m.body || '') ? notoUrl(m.body.slice(5), true) : ''); }
 function messageRowHTML(m, prev, chat) {
   if (m.type === 'system') return `<div class="system-pill">${esc(m.body)}</div>`;
+  if (m.type === 'nudge') return `<div class="nudge-pill-msg" data-id="${esc(m.id)}">📳 ${m.senderId === S.me.id ? 'Você chamou a atenção' : esc(memberName(chat, m.senderId).split(' ')[0]) + ' chamou sua atenção!'} · ${fmtTime(m.createdAt)}</div>`;
   const out = m.senderId === S.me.id;
   const first = !prev || prev.senderId !== m.senderId || prev.type === 'system' || !sameDay(prev.createdAt, m.createdAt) || m.createdAt - prev.createdAt > 5 * 60e3;
   const reacts = m.reactions || [];
   const emojiOnly = m.type === 'text' && !m.deleted && !m.replyTo && isOnlyEmoji(m.body);
   const media = ['image', 'video'].includes(m.type) && !m.deleted;
+  const sticker = m.type === 'sticker' && !m.deleted;
   let chip = '';
   if (reacts.length) {
     const set = [...new Set(reacts.map(r => r.emoji))].slice(0, 3).map(esc).join('');
     chip = `<span class="tapback-chip" data-reacts="${esc(m.id)}">${set}${reacts.length > 1 ? ' ' + reacts.length : ''}</span>`;
   }
-  return `<div class="msg-bubble-row ${out ? 'outgoing' : 'incoming'}${first ? '' : ' grouped'}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${emojiOnly ? ' emoji-only' : ''}" data-id="${esc(m.id)}">
+  return `<div class="msg-bubble-row ${out ? 'outgoing' : 'incoming'}${first ? '' : ' grouped'}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${emojiOnly ? ' emoji-only' : ''}${sticker ? ' sticker-row' : ''}" data-id="${esc(m.id)}">
     ${!out && first && isGroupish(chat) ? `<span class="msg-sender-label">${esc(memberName(chat, m.senderId))}</span>` : ''}
     <div class="glass-msg-bubble${media ? ' media' : ''}">${bubbleContent(m, chat, out)}${chip}</div>
     <span class="msg-meta-time">${m.editedAt && !m.deleted ? 'editada · ' : ''}${fmtTime(m.createdAt)}${out && !m.deleted && m.type !== 'call' ? ' ' + tickHTML(msgStatus(chat, m)) : ''}</span>
@@ -761,6 +767,28 @@ async function deliver(m) {
   if (S.current === m.chatId) renderThreadMessages();
   renderChatList();
 }
+function sendSticker(st) {
+  if (!S.current) return;
+  const chat = S.chats.get(S.current); if (chat?.me.left) return;
+  const m = addPending(S.current, { type: 'sticker', body: st.noto ? 'noto:' + st.noto : null, mediaId: st.mediaId || null, replyTo: S.replyTo ? { ...S.replyTo } : null });
+  S.replyTo = null; updateReplyBar();
+  deliver(m);
+}
+async function sendNudge() {
+  if (!S.current) return;
+  const chat = S.chats.get(S.current); if (!chat || chat.me.left) return;
+  try { await emit('msg:send', { chatId: S.current, type: 'nudge' }); shakeScreen(false); }
+  catch (e) { showToast(e.message); }
+}
+function shakeScreen(strong) {
+  const el = $('#threadView').classList.contains('active') ? $('#threadView') : $('#appShell');
+  el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+  setTimeout(() => el.classList.remove('shake'), 800);
+  if (strong) {
+    try { navigator.vibrate?.([120, 60, 120, 60, 260]); } catch {}
+    if (soundsOn()) { try { const c = audioCtx(); let t = c.currentTime; for (let i = 0; i < 6; i++) { const o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.value = i % 2 ? 140 : 180; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.11); t += 0.11; } } catch {} }
+  }
+}
 function sendThreadMessage() {
   const input = $('#threadInput');
   const text = input.value.trim();
@@ -770,7 +798,7 @@ function sendThreadMessage() {
   input.value = '';
   store.set('hello.draft.' + S.current, null);
   S.replyTo = null; updateReplyBar(); autoSize(); updateSendBtn(); sendTyping(false);
-  input.focus();
+  if ($('#emojiPanel').hidden || matchMedia('(pointer: fine)').matches) input.focus();
 }
 async function compressImage(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 300 * 1024) return file;
@@ -1169,12 +1197,14 @@ function attachSheet() {
       <div class="ios-settings-row" id="atCam"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#8E8E93">📷</span><span>Câmera</span></div><span style="color:var(--text-tertiary)">›</span></div>
       <div class="ios-settings-row" id="atDoc"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#5856D6">📄</span><span>Documento</span></div><span style="color:var(--text-tertiary)">›</span></div>
       <div class="ios-settings-row" id="atAudio"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#FF3B30">🎤</span><span>Mensagem de voz</span></div><span style="color:var(--text-tertiary)">›</span></div>
-      <div class="ios-settings-row" id="atEmoji"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#FF9500">😀</span><span>Emojis</span></div><span style="color:var(--text-tertiary)">›</span></div>
+      <div class="ios-settings-row" id="atSticker"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#FF2D55">💟</span><span>Figurinhas</span></div><span style="color:var(--text-tertiary)">›</span></div>
+      <div class="ios-settings-row" id="atNudge"><div class="settings-row-left"><span class="settings-icon-badge" style="background:#FF9500">📳</span><span>Chamar atenção (tremer a conversa)</span></div><span style="color:var(--text-tertiary)">›</span></div>
     </div>`, sh => {
     const pick = (id, inp) => sh.querySelector(id).onclick = () => { closeSheet(); $(inp).value = ''; $(inp).click(); };
     pick('#atMedia', '#fileMedia'); pick('#atCam', '#fileCamera'); pick('#atDoc', '#fileDoc');
     sh.querySelector('#atAudio').onclick = () => { closeSheet(); startRecording(); };
-    sh.querySelector('#atEmoji').onclick = emojiSheet;
+    sh.querySelector('#atSticker').onclick = () => { closeSheet(); openEmojiPanel('sticker'); };
+    sh.querySelector('#atNudge').onclick = () => { closeSheet(); sendNudge(); };
   });
 }
 const EMOJIS = '😀 😂 🥹 😊 😍 🥰 😘 😎 🤩 🥳 😇 🙂 😉 😜 🤔 🤗 🤭 😴 😅 😬 🙄 😢 😭 😡 🥺 😱 🤯 😷 🤝 👍 👎 👏 🙌 🙏 💪 👋 ✌️ 🤞 👌 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ 🎉 🎂 🎁 ⚽ 🏆 🍕 🍔 🍻 ☕ 🌹 🌞 🌙 ⭐ 🌈 🚗 ✈️ 🏠 📷 🎵 💰 ✅ ❌ 👀 💤'.split(' ');
@@ -1193,13 +1223,170 @@ function emojiSheet() {
 for (const id of ['#fileMedia', '#fileCamera']) $(id).addEventListener('change', e => [...e.target.files].slice(0, 10).forEach(f => sendFile(f)));
 $('#fileDoc').addEventListener('change', e => [...e.target.files].slice(0, 10).forEach(f => sendFile(f, 'file')));
 
+// ================= painel de emojis e figurinhas (estilo WhatsApp) =================
+const EMO = { data: null, loading: null, built: false, tab: 'emoji', caret: null };
+const EMO_CATS = [['recent', '🕘', 'Recentes'], [0, '😀', 'Smileys e emoções'], [1, '👋', 'Pessoas'], [3, '🐻', 'Animais e natureza'], [4, '🍔', 'Comidas e bebidas'], [5, '🚗', 'Viagens e lugares'], [6, '⚽', 'Atividades'], [7, '💡', 'Objetos'], [8, '❤️', 'Símbolos'], [9, '🏳️', 'Bandeiras']];
+const recentEmojis = () => { try { return JSON.parse(store.get('hello.recentEmoji') || '[]'); } catch { return []; } };
+function pushRecent(e) { const r = recentEmojis().filter(x => x !== e); r.unshift(e); store.set('hello.recentEmoji', JSON.stringify(r.slice(0, 32))); }
+const toneFor = () => Number(store.get('hello.tone') || 0);
+async function loadEmojiData() {
+  if (EMO.data) return EMO.data;
+  EMO.loading ||= fetch('/emoji-pt.json').then(r => r.json()).then(d => (EMO.data = d));
+  return EMO.loading;
+}
+function emojiBtn(item) {
+  const tones = item[3], t = toneFor();
+  const e = tones && t ? tones[t - 1] : item[1];
+  return `<button class="emoji-glyph${tones ? ' has-tones' : ''}" data-emo="${esc(e)}" data-base="${esc(item[1])}" title="${esc(item[2].split(' ')[0])}">${e}</button>`;
+}
+function renderEmojiGrid(q = '') {
+  const box = $('#emojiScroll'), data = EMO.data; if (!data) return;
+  q = q.trim().toLowerCase();
+  if (q) {
+    const hits = data.filter(x => x[2].includes(q)).slice(0, 240);
+    box.innerHTML = hits.length ? `<div class="emoji-cells">${hits.map(emojiBtn).join('')}</div>` : '<div class="emoji-empty">Nenhum emoji encontrado.</div>';
+    return;
+  }
+  const rec = recentEmojis();
+  let html = `<div class="emoji-sec" data-sec="recent">Recentes</div><div class="emoji-cells">${rec.length ? rec.map(e => `<button class="emoji-glyph" data-emo="${esc(e)}">${e}</button>`).join('') : ''}</div>${rec.length ? '' : '<div class="emoji-empty" style="padding:6px">Os emojis que você usar aparecem aqui.</div>'}`;
+  for (const [g, , label] of EMO_CATS.slice(1)) html += `<div class="emoji-sec" data-sec="${g}">${label}</div><div class="emoji-cells">${data.filter(x => x[0] === g).map(emojiBtn).join('')}</div>`;
+  box.innerHTML = html;
+}
+function buildEmojiPanel() {
+  if (EMO.built) return;
+  EMO.built = true;
+  $('#emojiCats').innerHTML = EMO_CATS.map(([g, icon, label], i) => `<button class="emoji-glyph${i === 0 ? ' on' : ''}" data-cat="${g}" title="${label}">${icon}</button>`).join('');
+  loadEmojiData().then(() => renderEmojiGrid()).catch(() => { $('#emojiScroll').innerHTML = '<div class="emoji-empty">Sem conexão para carregar os emojis.</div>'; });
+  $('#emojiCats').addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]'); if (!b) return;
+    $('#emojiSearch').value = ''; renderEmojiGrid();
+    const sec = $(`#emojiScroll [data-sec="${b.dataset.cat}"]`); if (sec) $('#emojiScroll').scrollTop = sec.offsetTop - $('#emojiScroll').offsetTop;
+  });
+  $('#emojiScroll').addEventListener('scroll', () => {
+    const top = $('#emojiScroll').scrollTop + $('#emojiScroll').offsetTop + 4;
+    let cur = 'recent';
+    for (const sec of $$('#emojiScroll .emoji-sec')) if (sec.offsetTop <= top) cur = sec.dataset.sec;
+    $$('#emojiCats [data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === String(cur)));
+  }, { passive: true });
+  let st; $('#emojiSearch').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => renderEmojiGrid(e.target.value), 120); });
+  // tocar = inserir; segurar (ou botão direito) = escolher o tom de pele
+  let holdT, held = false;
+  const scroll = $('#emojiScroll');
+  scroll.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.has-tones'); held = false; if (!b) return;
+    holdT = setTimeout(() => { held = true; tonePicker(b); }, 420);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => scroll.addEventListener(ev, () => clearTimeout(holdT)));
+  scroll.addEventListener('contextmenu', e => { const b = e.target.closest('.has-tones'); if (b) { e.preventDefault(); held = true; tonePicker(b); } });
+  scroll.addEventListener('click', e => { const b = e.target.closest('[data-emo]'); if (!b || held) { held = false; return; } insertEmoji(b.dataset.emo); });
+}
+function tonePicker(btn) {
+  const item = EMO.data.find(x => x[1] === btn.dataset.base); if (!item?.[3]) return;
+  document.querySelector('.tone-pop')?.remove();
+  const pop = document.createElement('div'); pop.className = 'tone-pop';
+  pop.innerHTML = [item[1], ...item[3]].map((e, i) => `<button class="emoji-glyph" data-tone="${i}">${e}</button>`).join('');
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(6, Math.min(innerWidth - pop.offsetWidth - 6, r.left + r.width / 2 - pop.offsetWidth / 2)) + 'px';
+  pop.style.top = Math.max(6, r.top - pop.offsetHeight - 6) + 'px';
+  pop.addEventListener('click', e => {
+    const t = e.target.closest('[data-tone]'); if (!t) return;
+    store.set('hello.tone', t.dataset.tone); insertEmoji(t.textContent); pop.remove();
+    renderEmojiGrid($('#emojiSearch').value);
+  });
+  setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+}
+function insertEmoji(e) {
+  const t = $('#threadInput');
+  const p = EMO.caret ?? t.value.length;
+  t.value = t.value.slice(0, p) + e + t.value.slice(p);
+  EMO.caret = p + e.length;
+  pushRecent(e); autoSize(); updateSendBtn();
+  if (S.current) store.set('hello.draft.' + S.current, t.value);
+  if (matchMedia('(pointer: fine)').matches) { t.focus(); t.selectionStart = t.selectionEnd = EMO.caret; }
+}
+function openEmojiPanel(tab) {
+  buildEmojiPanel();
+  const t = $('#threadInput'); EMO.caret = t.selectionStart ?? t.value.length;
+  $('#emojiPanel').hidden = false; $('#btnEmoji').classList.add('on');
+  if (!matchMedia('(pointer: fine)').matches) t.blur(); // esconde o teclado do celular
+  setEmojiTab(tab || EMO.tab);
+  const st = $('#messagesStream'); st.scrollTop = st.scrollHeight;
+}
+function closeEmojiPanel() { $('#emojiPanel').hidden = true; $('#btnEmoji').classList.remove('on'); document.querySelector('.tone-pop')?.remove(); }
+function setEmojiTab(tab) {
+  EMO.tab = tab;
+  $$('[data-etab]').forEach(b => b.classList.toggle('active', b.dataset.etab === tab));
+  $('#emojiPane').hidden = tab !== 'emoji'; $('#stickerPane').hidden = tab !== 'sticker';
+  if (tab === 'sticker') renderStickers();
+}
+$('#emojiPanel').addEventListener('click', e => { const b = e.target.closest('[data-etab]'); if (b) setEmojiTab(b.dataset.etab); });
+$('#threadInput').addEventListener('pointerdown', () => { if (!matchMedia('(pointer: fine)').matches) closeEmojiPanel(); });
+$('#threadInput').addEventListener('keyup', e => { EMO.caret = e.target.selectionStart; });
+$('#threadInput').addEventListener('click', e => { EMO.caret = e.target.selectionStart; });
+
+// ---- figurinhas ----
+const STK = { mine: [], loaded: false };
+// Figurinhas animadas: Noto Animated Emoji, do Google (licença CC BY 4.0)
+const NOTO_STICKERS = '1f602 1f923 1f60d 1f970 1f618 1f60e 1f929 1f973 1f62d 1f621 1f92f 1f631 1f97a 1f634 1f914 1f644 1f62c 1f917 1f92d 1f607 1f643 1f609 1f60b 1f924 1f92a 1f61c 1fae0 1f972 1f605 1f606 1f60a 1f642 1f610 1f611 1fae1 1f92b 1f910 1f637 1f912 1f92e 1f975 1f976 1f608 1f47b 1f480 1f921 1f4a9 1f47d 1f916 1f63a 1f648 1f649 1f64a 2764_fe0f 1f494 1f525 2728 1f389 1f38a 1f4af 1f44d 1f44e 1f44f 1f64c 1f64f 1f4aa 1f44b 270c_fe0f 1f91e 1f44c 1faf6 1f91d 1f440 1f483 1f431 1f984 1f339 1f308 26bd 1f3c6 1f382 1f355 1f37b 2615 1f4b8 1f680 23f0 1f3b6 1f495 1f63b 1f911 1f979 1f624 1f633 1fae3 1f920 1f978 1f62e_200d_1f4a8 1f913'.split(' ');
+const notoUrl = (cp, animated) => `https://fonts.gstatic.com/s/e/notoemoji/latest/${cp.replace(/_fe0f/g, '')}/${animated ? '512.webp' : 'emoji.svg'}`;
+async function loadMyStickers() { try { STK.mine = await api('/stickers'); STK.loaded = true; } catch {} }
+async function renderStickers() {
+  const box = $('#stickerScroll');
+  if (!STK.loaded) { box.innerHTML = '<div class="emoji-empty">Carregando…</div>'; await loadMyStickers(); }
+  box.innerHTML = `
+    <div class="emoji-sec">Minhas figurinhas</div>
+    <div class="sticker-cells">
+      <button class="sticker-new" data-action="sticker-create"><b>＋</b>Criar com foto</button>
+      ${STK.mine.map(id => `<button data-sticker-media="${esc(id)}" title="Segure para remover"><img src="${esc(mediaUrl(id))}" alt="" loading="lazy"></button>`).join('')}
+    </div>
+    <div class="emoji-sec">Emojis animados</div>
+    <div class="sticker-cells">${NOTO_STICKERS.map(cp => `<button data-sticker-noto="${cp}"><img src="${notoUrl(cp, false)}" alt="" loading="lazy"></button>`).join('')}</div>
+    <p class="sticker-credit">Figurinhas animadas: Noto Emoji, do Google (CC BY 4.0)</p>`;
+}
+async function saveSticker(mediaId) {
+  try { await api('/stickers', { body: { mediaId } }); if (!STK.mine.includes(mediaId)) STK.mine.unshift(mediaId); showToast('Figurinha salva 💟'); if (!$('#stickerPane').hidden) renderStickers(); }
+  catch (e) { showToast(e.message); }
+}
+async function createStickerFrom(file) {
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const sc = Math.min(512 / bmp.width, 512 / bmp.height);
+  const w = bmp.width * sc, h = bmp.height * sc;
+  // cantos arredondados, como as figurinhas feitas de foto
+  g.beginPath(); g.roundRect ? g.roundRect((512 - w) / 2, (512 - h) / 2, w, h, 48) : g.rect((512 - w) / 2, (512 - h) / 2, w, h); g.clip();
+  g.drawImage(bmp, (512 - w) / 2, (512 - h) / 2, w, h);
+  let blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.85));
+  if (!blob || blob.type !== 'image/webp') blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const up = await upload(blob, 'figurinha.' + (blob.type === 'image/webp' ? 'webp' : 'png'));
+  await saveSticker(up.id);
+  return up.id;
+}
+$('#stickerScroll').addEventListener('click', e => {
+  const n = e.target.closest('[data-sticker-noto]'); if (n) { sendSticker({ noto: n.dataset.stickerNoto }); return; }
+  const m = e.target.closest('[data-sticker-media]'); if (m && !m._held) { sendSticker({ mediaId: m.dataset.stickerMedia }); }
+  if (m) m._held = false;
+});
+{ let ht; const box = $('#stickerScroll');
+  const ask = async b => { b._held = true; if (!confirm('Remover esta figurinha das suas figurinhas?')) return; await api('/stickers/' + encodeURIComponent(b.dataset.stickerMedia), { method: 'DELETE' }).catch(() => {}); STK.mine = STK.mine.filter(x => x !== b.dataset.stickerMedia); renderStickers(); };
+  box.addEventListener('pointerdown', e => { const b = e.target.closest('[data-sticker-media]'); if (b) ht = setTimeout(() => ask(b), 550); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => box.addEventListener(ev, () => clearTimeout(ht)));
+  box.addEventListener('contextmenu', e => { const b = e.target.closest('[data-sticker-media]'); if (b) { e.preventDefault(); clearTimeout(ht); ask(b); } });
+}
+function pickStickerImage() {
+  const inp = $('#fileAvatar'); inp.value = '';
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { showToast('Criando figurinha…'); await createStickerFrom(f); } catch (er) { showToast(er.message || 'Não foi possível criar a figurinha'); } };
+  inp.click();
+}
+
 // ================= ações da mensagem (toque longo) =================
 const QUICK = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 function react(id, emoji) { emit('msg:react', { id, emoji }).catch(e => showToast(e.message)); }
 function msgActions(id) {
   const m = (S.msgs.get(S.current) || []).find(z => z.id === id);
   const chat = S.chats.get(S.current);
-  if (!m || m.pending || m.type === 'system' || !chat) return;
+  if (!m || m.pending || m.type === 'system' || m.type === 'nudge' || !chat) return;
   const mine = m.senderId === S.me.id;
   const my = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
   const canEdit = mine && m.type === 'text' && !m.deleted && Date.now() - m.createdAt < 15 * 60e3;
@@ -1214,6 +1401,8 @@ function msgActions(id) {
       ${m.type === 'text' && !m.deleted ? row('copy', '⧉', 'Copiar') : ''}
       ${canEdit ? row('edit', '✏️', 'Editar') : ''}
       ${['image', 'video', 'file', 'audio'].includes(m.type) && !m.deleted ? row('download', '⬇︎', 'Baixar') : ''}
+      ${m.type === 'sticker' && m.mediaId && !m.deleted && !STK.mine.includes(m.mediaId) ? row('save-sticker', '💟', 'Salvar figurinha') : ''}
+      ${m.type === 'image' && !m.deleted && m.mediaId ? row('make-sticker', '💟', 'Criar figurinha com esta foto') : ''}
       ${!m.deleted && navigator.share && m.type === 'text' ? row('share', '↗︎', 'Compartilhar') : ''}
       ${m.reactions?.length ? row('reacts', m.reactions.length, 'Ver reações') : ''}
       ${mine && !m.deleted && m.type !== 'call' ? row('delete', '🗑', 'Apagar para todos', true) : ''}
@@ -1230,6 +1419,8 @@ function msgActions(id) {
       if (a === 'download') { const l = document.createElement('a'); l.href = mediaUrl(m.mediaId); l.download = m.mediaName || 'arquivo'; l.click(); }
       if (a === 'share') navigator.share({ text: m.body }).catch(() => {});
       if (a === 'reacts') showReacts(m);
+      if (a === 'save-sticker') saveSticker(m.mediaId);
+      if (a === 'make-sticker') { try { const blob = await (await fetch(mediaUrl(m.mediaId))).blob(); await createStickerFrom(blob); } catch { showToast('Não foi possível criar a figurinha'); } }
       if (a === 'delete' && confirm('Apagar esta mensagem para todos?')) emit('msg:delete', { id }).catch(er => showToast(er.message));
     });
   });
@@ -1584,13 +1775,17 @@ function connect() {
     }
     const mine = m.senderId === S.me.id;
     const viewing = S.current === m.chatId && !document.hidden;
+    if (m.type === 'nudge' && !mine && !document.hidden) {
+      shakeScreen(true);
+      if (!viewing) showToast(`📳 ${memberName(chat, m.senderId).split(' ')[0]} chamou sua atenção!`, () => openThread(m.chatId));
+    }
     if (!mine && m.type !== 'system') {
       socket.emit('receipt', { chatId: m.chatId, kind: viewing ? 'read' : 'delivered', at: m.createdAt });
       if (!viewing) chat.unread = (chat.unread || 0) + 1;
       onTyping({ chatId: m.chatId, userId: m.senderId, on: false });
       if (!chat.me.muted && !viewing) {
         sounds.message();
-        if (!document.hidden) showToast(`${chatTitle(chat)}: ${msgPreview(m, chat)}`, () => openThread(m.chatId));
+        if (!document.hidden && m.type !== 'nudge') showToast(`${chatTitle(chat)}: ${msgPreview(m, chat)}`, () => openThread(m.chatId));
       }
     }
     if (S.current === m.chatId) {
@@ -1789,6 +1984,9 @@ document.addEventListener('click', e => {
     'call-minimize': () => { $('#callScreen').hidden = true; $('#callPill').hidden = false; },
     'call-restore': () => { $('#callScreen').hidden = false; $('#callPill').hidden = true; },
     'attach': attachSheet,
+    'emoji-panel': () => { $('#emojiPanel').hidden ? openEmojiPanel() : (closeEmojiPanel(), $('#threadInput').focus()); },
+    'nudge': sendNudge,
+    'sticker-create': pickStickerImage,
     'camera': () => { $('#fileCamera').value = ''; $('#fileCamera').click(); },
     'cancel-reply': () => { if (S.editing) { S.editing = null; $('#threadInput').value = ''; autoSize(); updateSendBtn(); } S.replyTo = null; updateReplyBar(); },
     'rec-cancel': () => stopRecording(false),

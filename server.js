@@ -178,7 +178,7 @@ async function pushTo(userId, payload, opts = {}) {
     catch (e) { if (e.statusCode === 404 || e.statusCode === 410) await db.run('DELETE FROM push_subs WHERE endpoint = ?', [s.endpoint]); }
   }));
 }
-const PREVIEW = { image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Mensagem de voz', file: '📄 Documento' };
+const PREVIEW = { image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Mensagem de voz', file: '📄 Documento', sticker: '💟 Figurinha', nudge: '📳 chamou sua atenção!' };
 async function notifyMessage(msg) {
   if (msg.type === 'system' || msg.type === 'call' || !msg.senderId) return;
   const chat = await db.get('SELECT * FROM chats WHERE id = ?', [msg.chatId]);
@@ -438,6 +438,22 @@ api.get('/chats/:id/media', wrap(async (req, res) => {
   res.json(out);
 }));
 
+// ---------- Minhas figurinhas ----------
+api.get('/stickers', wrap(async (req, res) => {
+  const rows = await db.all('SELECT media_id FROM user_stickers WHERE user_id = ? ORDER BY created_at DESC LIMIT 200', [req.user.id]);
+  res.json(rows.map(r => r.media_id));
+}));
+api.post('/stickers', wrap(async (req, res) => {
+  const m = await db.get('SELECT id, mime FROM media WHERE id = ?', [String(req.body.mediaId || '')]);
+  if (!m || !/^image\//.test(m.mime)) return res.status(400).json({ error: 'Figurinha inválida.' });
+  await db.run('INSERT INTO user_stickers (user_id, media_id, created_at) VALUES (?,?,?) ON CONFLICT (user_id, media_id) DO NOTHING', [req.user.id, m.id, now()]);
+  res.json({ ok: true });
+}));
+api.delete('/stickers/:id', wrap(async (req, res) => {
+  await db.run('DELETE FROM user_stickers WHERE user_id = ? AND media_id = ?', [req.user.id, req.params.id]);
+  res.json({ ok: true });
+}));
+
 // ---------- Conexões (radar de rodinhas por intenção) ----------
 async function radarRoomOut(c, viewer, lat, lng) {
   const creator = await db.get('SELECT * FROM users WHERE id = ?', [c.created_by]);
@@ -588,6 +604,7 @@ app.use((err, req, res, next) => {
 });
 
 // ---------- tempo real ----------
+const nudgeAt = new Map(); // usuário:conversa -> última vez que chamou atenção
 const calls = new Map(); // callId -> {id, chatId, caller, callee, kind, state, timer, startedAt, answeredAt}
 const userCall = new Map(); // userId -> callId
 
@@ -653,11 +670,22 @@ io.on('connection', async socket => {
   on('msg:send', async d => {
     const chatId = String(d.chatId || '');
     if (!(await membership(chatId, me.id))) return { error: 'Você não participa desta conversa.' };
-    const type = ['text', 'image', 'video', 'audio', 'file'].includes(d.type) ? d.type : 'text';
-    const body = clean(d.body, 8000);
+    const type = ['text', 'image', 'video', 'audio', 'file', 'sticker', 'nudge'].includes(d.type) ? d.type : 'text';
+    let body = clean(d.body, 8000);
     if (type === 'text' && !body) return { error: 'Mensagem vazia.' };
     let media = null;
-    if (type !== 'text') {
+    if (type === 'nudge') {
+      // "chamar atenção": no máximo 1 a cada 10 s por conversa
+      const key = me.id + ':' + chatId, last = nudgeAt.get(key) || 0;
+      if (now() - last < 10000) return { error: 'Espere alguns segundos para chamar atenção de novo.' };
+      nudgeAt.set(key, now()); body = null;
+    } else if (type === 'sticker') {
+      if (d.mediaId) {
+        media = await db.get('SELECT id, mime, name, size, owner_id FROM media WHERE id = ?', [String(d.mediaId)]);
+        if (!media || !/^image\//.test(media.mime)) return { error: 'Figurinha não encontrada.' };
+        body = null;
+      } else if (!/^noto:[0-9a-f_]{2,40}$/.test(body)) return { error: 'Figurinha inválida.' };
+    } else if (type !== 'text') {
       media = await db.get('SELECT id, mime, name, size, owner_id FROM media WHERE id = ?', [String(d.mediaId || '')]);
       if (!media || media.owner_id !== me.id) return { error: 'Arquivo não encontrado.' };
     }
@@ -688,7 +716,7 @@ io.on('connection', async socket => {
     const m = await db.get('SELECT * FROM messages WHERE id = ?', [String(d.id || '')]);
     if (!m || m.sender_id !== me.id) return { error: 'Não é possível apagar.' };
     await db.run('UPDATE messages SET deleted = 1, body = NULL WHERE id = ?', [m.id]);
-    if (m.media_id) await db.run('DELETE FROM media WHERE id = ?', [m.media_id]);
+    if (m.media_id && m.type !== 'sticker') await db.run('DELETE FROM media WHERE id = ?', [m.media_id]);
     const out = await messageOut(await db.get('SELECT * FROM messages WHERE id = ?', [m.id]));
     for (const u of await activeMemberIds(m.chat_id)) toUser(u, 'msg:update', out);
   });

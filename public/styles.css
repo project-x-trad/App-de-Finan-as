@@ -272,3 +272,62 @@ body.in-thread .floating-search-container { display: none; }
 .composer-input-pill textarea { min-height: 32px; box-sizing: border-box; }
 .apple-toast { width: max-content; max-width: calc(100vw - 32px); text-align: center; }
 .profile-subpage > .thread-top-bar { position: sticky; top: 0; z-index: 5; }
+
+/* ---------- Emojis do Google (Android/PC) ---------- */
+html.emoji-noto { --font-apple: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Inter, Roboto, "Segoe UI", Arial, "HelloEmoji", sans-serif; }
+.emoji-glyph { font-family: "HelloEmoji", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+
+/* ---------- Painel de emojis e figurinhas ---------- */
+.emoji-toggle .ic-kbd { display: none; }
+.emoji-toggle.on .ic-kbd { display: block; }
+.emoji-toggle.on .ic-smile { display: none; }
+.emoji-toggle.on { color: var(--accent); }
+.emoji-panel { height: min(310px, 42vh); display: flex; flex-direction: column; background: var(--glass-nav); backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter: blur(24px) saturate(190%); border-top: 0.5px solid rgba(120, 120, 128, 0.16); padding-bottom: env(safe-area-inset-bottom); flex-shrink: 0; }
+.emoji-panel-tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 6px; }
+.nudge-pill { white-space: nowrap; }
+.emoji-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.emoji-search.sheet-input { margin: 0 12px 6px; width: auto; padding: 8px 14px; font-size: 14.5px; border-radius: 999px; }
+.emoji-cats { display: flex; justify-content: space-between; padding: 0 8px 4px; overflow-x: auto; scrollbar-width: none; }
+.emoji-cats::-webkit-scrollbar { display: none; }
+.emoji-cats button { border: none; background: none; font-size: 20px; width: 36px; height: 32px; border-radius: 10px; cursor: pointer; opacity: 0.55; flex-shrink: 0; }
+.emoji-cats button.on { opacity: 1; background: var(--accent-soft); }
+.emoji-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; overscroll-behavior: contain; }
+.emoji-scroll::-webkit-scrollbar { display: none; }
+.emoji-sec { font-size: 11.5px; font-weight: 600; color: var(--text-tertiary); padding: 8px 4px 4px; text-transform: uppercase; letter-spacing: 0.02em; }
+.emoji-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+.emoji-cells button { font-size: 29px; height: 44px; border: none; background: none; border-radius: 12px; cursor: pointer; line-height: 1; position: relative; }
+.emoji-cells button:active { background: var(--accent-soft); transform: scale(1.15); }
+.emoji-cells button.has-tones::after { content: ""; position: absolute; right: 3px; bottom: 4px; border: 3px solid transparent; border-right-color: var(--text-tertiary); border-bottom-color: var(--text-tertiary); }
+.tone-pop { position: fixed; z-index: 130; display: flex; gap: 2px; padding: 6px; border-radius: 18px; background: var(--glass-sheet); border: 1px solid var(--glass-border); box-shadow: var(--shadow-float); backdrop-filter: blur(24px); }
+.tone-pop button { font-size: 30px; width: 46px; height: 46px; border: none; background: none; border-radius: 12px; cursor: pointer; }
+.tone-pop button:active { background: var(--accent-soft); }
+.emoji-empty { text-align: center; color: var(--text-secondary); font-size: 13.5px; padding: 24px; }
+
+.sticker-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.sticker-cells button { aspect-ratio: 1; border: none; background: none; border-radius: 16px; cursor: pointer; padding: 6px; position: relative; }
+.sticker-cells button:active { background: var(--accent-soft); transform: scale(0.94); }
+.sticker-cells img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.sticker-new { border: 1.5px dashed var(--text-tertiary) !important; color: var(--accent); font-size: 12px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.sticker-new b { font-size: 26px; line-height: 1; }
+.sticker-credit { text-align: center; font-size: 10.5px; color: var(--text-tertiary); padding: 10px 0 4px; }
+
+/* figurinha na conversa: sem balão, como no WhatsApp */
+.msg-bubble-row.sticker-row .glass-msg-bubble { background: transparent !important; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; box-shadow: none; }
+.msg-sticker { display: block; width: 150px; height: 150px; object-fit: contain; }
+.msg-bubble-row.sticker-row .msg-quote { background: var(--glass-pill); color: var(--text-primary); border-left-color: var(--accent); margin-bottom: 4px; }
+
+/* ---------- Chamar atenção (tremer) ---------- */
+.nudge-pill-msg { align-self: center; font-size: 12.5px; font-weight: 700; color: #FF9500; background: rgba(255, 149, 0, 0.14); border: 1px solid rgba(255, 149, 0, 0.35); padding: 5px 14px; border-radius: 999px; margin: 6px 0; }
+@keyframes helloShake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-14px, 6px) rotate(-1deg); } 20% { transform: translate(12px, -8px) rotate(1deg); }
+  30% { transform: translate(-12px, -4px); } 40% { transform: translate(14px, 6px) rotate(-1deg); }
+  50% { transform: translate(-10px, 8px); } 60% { transform: translate(10px, -6px) rotate(1deg); }
+  70% { transform: translate(-8px, 4px); } 80% { transform: translate(6px, -4px); } 90% { transform: translate(-3px, 2px); }
+}
+.shake { animation: helloShake 0.75s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+
+/* ---------- Radar: botão claro para criar ---------- */
+.radar-create-wrap { padding: 4px 28px 10px; }
+.radar-create { max-width: 360px; display: block; margin: 0 auto; }
+.radar-empty { top: 84%; }

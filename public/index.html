@@ -19,8 +19,11 @@
       var t = null; try { t = localStorage.getItem('hello.theme'); } catch (e) {}
       var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
       if (dark) document.documentElement.classList.add('pre-dark');
+      // emojis do Google (iguais aos do Android) em todo aparelho que não é da Apple
+      if (!/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('emoji-noto');
     })();
   </script>
+  <link rel="stylesheet" href="/emoji-font.css" />
   <link rel="stylesheet" href="/orbita.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -127,11 +130,12 @@
           <div class="center-plus-orb" id="centerRadarOrb">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           </div>
-          <span class="center-node-label" id="centerRadarLabel">Definir intenção</span>
+          <span class="center-node-label" id="centerRadarLabel">Criar rodinha</span>
         </div>
 
         <div id="radarNodesLayer"></div>
       </div>
+      <div class="radar-create-wrap"><button class="apple-primary-btn radar-create" data-action="open-intent" id="radarCreateBtn">＋ Criar rodinha</button></div>
       <p class="radar-foot" id="radarFoot"></p>
     </section>
 
@@ -194,6 +198,10 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
       </button>
       <div class="composer-input-pill">
+        <button type="button" class="composer-inline-btn emoji-toggle" data-action="emoji-panel" id="btnEmoji" aria-label="Emojis e figurinhas">
+          <svg class="ic-smile" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
+          <svg class="ic-kbd" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="13" rx="2"></rect><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"></path></svg>
+        </button>
         <textarea id="threadInput" rows="1" placeholder="Mensagem..." maxlength="8000" enterkeyhint="send"></textarea>
         <button type="button" class="composer-inline-btn" data-action="camera" id="btnCamera" aria-label="Câmera">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
@@ -204,6 +212,25 @@
         </button>
       </div>
     </form>
+
+    <!-- Painel de emojis e figurinhas (como no WhatsApp) -->
+    <div class="emoji-panel" id="emojiPanel" hidden>
+      <div class="emoji-panel-tabs">
+        <div class="sub-segmented">
+          <button class="sub-seg-btn active" data-etab="emoji">Emojis</button>
+          <button class="sub-seg-btn" data-etab="sticker">Figurinhas</button>
+        </div>
+        <button class="save-group-pill nudge-pill" data-action="nudge" title="Chamar atenção">📳 Chamar atenção</button>
+      </div>
+      <div class="emoji-pane" id="emojiPane">
+        <input class="sheet-input emoji-search" id="emojiSearch" placeholder="Pesquisar emoji (ex: coração, risada)" autocomplete="off" />
+        <div class="emoji-cats" id="emojiCats"></div>
+        <div class="emoji-scroll" id="emojiScroll"></div>
+      </div>
+      <div class="emoji-pane" id="stickerPane" hidden>
+        <div class="emoji-scroll" id="stickerScroll"></div>
+      </div>
+    </div>
 
     <div class="composer-glass-bar" id="recorder" hidden>
       <button type="button" class="composer-round danger" data-action="rec-cancel" aria-label="Descartar áudio">
