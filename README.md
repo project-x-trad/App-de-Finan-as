@@ -1,12 +1,16 @@
 # Hello
 
+**App no ar:** https://hello-app-d3iw.onrender.com (abra no celular ou no computador e toque em *Instalar*).
+
 Mensageiro com chamadas de voz e de vídeo, no estilo do WhatsApp. Funciona no navegador e **instala como app** no Android, no iPhone/iPad e no computador (Windows, Mac, Linux). É um PWA, então não precisa de loja de aplicativos. Tudo usa serviços gratuitos.
 
 ## O que o Hello já faz
 
 | Área | Funções |
 |---|---|
-| Conta | Cadastro com nome de usuário e senha (criptografada com scrypt), login em vários aparelhos ao mesmo tempo, foto de perfil, nome, recado, troca de senha, sair |
+| Conta | Cadastro com nome de usuário e senha (criptografada com scrypt), login em vários aparelhos ao mesmo tempo, foto de perfil, nome, bio, troca de senha, sair dos outros aparelhos, apagar conta |
+| Conexões | Radar orbital do Órbita, agora real: cada pessoa abre uma "rodinha" com uma intenção (Café & Papo, Barzinho…) que dura 6 h; quem toca entra na conversa em grupo; distância de até 50 km se a localização for permitida; "Salvar Grupo" leva a rodinha para a aba Grupos |
+| Privacidade | Desligar confirmação de leitura (como no WhatsApp) e sair do radar |
 | Contatos | Busca por nome ou @usuário, link de convite (`/?add=usuario`) que abre a conversa direto |
 | Conversas | Mensagens em tempo real, ✓ enviado, ✓✓ entregue, ✓✓ azul lido, "digitando…" e "gravando áudio…", online/visto por último, não lidas com contador, fixar, silenciar, limpar conversa, busca, filtros (Tudo/Não lidas/Grupos), rascunho salvo por conversa |
 | Mensagens | Texto com links clicáveis e emoji grande, **fotos** (comprimidas automaticamente), **vídeos**, **documentos** (até 16 MB), **mensagem de voz** com onda sonora, foto pela câmera, responder (citação clicável), reagir (❤️👍😂😮😢🙏), editar (até 15 min), apagar para todos, copiar, baixar, compartilhar, colar imagem, arrastar e soltar arquivos |

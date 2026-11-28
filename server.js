@@ -249,6 +249,25 @@ api.get('/me/storage', wrap(async (req, res) => {
   res.json({ files: Number(r.n), bytes: Number(r.bytes) });
 }));
 
+// Apagar conta: anonimiza o perfil, sai de todas as conversas e remove fotos, sessões e notificações
+api.delete('/me', wrap(async (req, res) => {
+  const u = req.user;
+  if (!checkPassword(String(req.body?.password || ''), u.pass_hash)) return res.status(403).json({ error: 'Senha incorreta.' });
+  const t = now();
+  const chats = await db.all('SELECT chat_id FROM members WHERE user_id = ? AND left_at = 0', [u.id]);
+  await db.run('UPDATE members SET left_at = ?, role = ? WHERE user_id = ? AND left_at = 0', [t, 'member', u.id]);
+  await db.run("UPDATE chats SET expires_at = ? WHERE type = 'room' AND created_by = ? AND expires_at > ?", [t, u.id, t]);
+  await db.run('DELETE FROM media WHERE owner_id = ?', [u.id]);
+  await db.run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+  await db.run('DELETE FROM push_subs WHERE user_id = ?', [u.id]);
+  await db.run(`UPDATE users SET username = ?, name = 'Conta apagada', about = '', avatar = NULL, pass_hash = ?, radar_visible = 0 WHERE id = ?`,
+    ['apagado_' + u.id.toLowerCase().replace(/[^a-z0-9]/g, ''), hashPassword(crypto.randomBytes(24).toString('hex')), u.id]);
+  for (const c of chats) await broadcastChat(c.chat_id).catch(() => {});
+  io.in('u:' + u.id).disconnectSockets(true);
+  io.emit('radar:changed');
+  res.json({ ok: true });
+}));
+
 api.post('/logout-others', wrap(async (req, res) => {
   await db.run('DELETE FROM sessions WHERE user_id = ? AND token <> ?', [req.user.id, req.token]);
   res.json({ ok: true });

@@ -1750,6 +1750,11 @@ document.addEventListener('click', e => {
     'save-profile': saveProfileEdits,
     'change-photo': () => pickAvatar(id => patchMe({ avatar: id }, 'Foto atualizada')),
     'change-pass': async () => { const p = $('#newPass').value; if (p.length < 6) return showToast('A senha precisa ter 6 caracteres ou mais'); await patchMe({ password: p }, 'Senha alterada'); $('#newPass').value = ''; },
+    'delete-account': async () => {
+      if (!confirm('Apagar sua conta? Seu perfil, fotos e acesso serão removidos e você sairá de todas as conversas. Isso não pode ser desfeito.')) return;
+      const pw = prompt('Digite sua senha para confirmar'); if (!pw) return;
+      try { await api('/me', { method: 'DELETE', body: { password: pw } }); logout(true); setTimeout(() => showToast('Sua conta foi apagada'), 60); } catch (er) { showToast(er.message); }
+    },
     'logout-others': async () => { try { await api('/logout-others', { body: {} }); showToast('Outros aparelhos desconectados'); } catch (er) { showToast(er.message); } },
     'toggle-radar-visible': () => patchMe({ radarVisible: !(S.me.radarVisible !== false) }),
     'toggle-receipts': () => patchMe({ readReceipts: !(S.me.readReceipts !== false) }).then(refreshChats),
